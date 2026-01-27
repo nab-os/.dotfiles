@@ -5,9 +5,9 @@
 -- This script skips chapters based on their title.
 
 local categories = {
-    prologue = "^Prologue/^Intro",
+    prologue = "^Prologue/^Intro/^Intro Start",
     opening = "^OP/ OP$/^Opening",
-    ending = "^ED/ ED$/^Ending/^Credits",
+    ending = "^ED/ ED$/^Ending/^Credits/^End Credits",
     preview = "Preview$"
 }
 
