@@ -3,7 +3,9 @@
 
 Super+Tab: every open window as a thumbnail, in workspace order, on the focused screen.
   click / Enter   go to that window          middle-click   close it
-  type            filter by title or app     Esc, Super+Tab, click outside   close the overview
+  type            filter the windows, and find apps to start (shown under them; Enter starts
+                  the first app when no window matches)
+  Esc, Super+Tab, click outside   close the overview
 
 Sway 1.11 can only capture whole screens, so windows on hidden workspaces can't be pictured live:
 "watch" (started with sway) keeps a picture of each window from the last time it was on screen,
@@ -42,7 +44,7 @@ THUMB_W, THUMB_H = 320, 200
 HIDDEN = {"at.yrlf.wl_mirror"}
 
 CSS = b"""
-window.sway-kit-overview { background: alpha(#11111b, 0.94); }
+window.sway-kit-overview { background: alpha(#11111b, 0.97); }
 .overview { padding: 48px 64px; }
 .overview entry {
     background: #313244; color: #cdd6f4; border: 1px solid #45475a; border-radius: 12px;
@@ -59,6 +61,11 @@ window.sway-kit-overview { background: alpha(#11111b, 0.94); }
 .card .focused { color: #cba6f7; }
 .card .ws { color: #6c7086; font-size: 12px; }
 .empty { color: #6c7086; font-size: 15px; }
+.heading { color: #a6adc8; font-weight: bold; font-size: 13px; }
+.app { background: #1e1e2e; border: 2px solid #313244; border-radius: 14px; padding: 12px 6px 8px 6px; }
+.overview flowboxchild:hover .app { border-color: #585b70; background: #313244; }
+.overview flowboxchild:selected .app, .overview flowboxchild:focus .app { border-color: #cba6f7; }
+.app label { color: #cdd6f4; font-size: 12px; }
 """
 
 
@@ -222,7 +229,7 @@ class Overview(Gtk.Window):
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
         root.get_style_context().add_class("overview")
-        self.search = Gtk.SearchEntry(placeholder_text="Type to search windows")
+        self.search = Gtk.SearchEntry(placeholder_text="Type to search windows and apps")
         self.search.set_halign(Gtk.Align.CENTER)
         self.search.connect("search-changed", lambda *_: self.filter())
         self.search.connect("activate", lambda *_: self.activate_selected())
@@ -235,8 +242,25 @@ class Overview(Gtk.Window):
                                 valign=Gtk.Align.START, halign=Gtk.Align.CENTER)
         self.grid.set_filter_func(self.matches)
         self.grid.connect("child-activated", lambda _b, child: self.go(child.win))
+        self.grid.connect("keynav-failed", self.keynav_failed)
+        # apps matching the search, under the windows (like GNOME's search)
+        self.apps_title = Gtk.Label(label="APPS", xalign=0)
+        self.apps_title.get_style_context().add_class("heading")
+        self.apps = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.SINGLE, homogeneous=True,
+                                activate_on_single_click=True, min_children_per_line=1,
+                                max_children_per_line=8, column_spacing=14, row_spacing=14,
+                                valign=Gtk.Align.START, halign=Gtk.Align.START)
+        self.apps.connect("child-activated", lambda _b, child: self.launch(child.app))
+        self.apps.connect("keynav-failed", self.keynav_failed)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        content.pack_start(self.grid, False, False, 0)
+        apps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, halign=Gtk.Align.CENTER)
+        apps_box.pack_start(self.apps_title, False, False, 0)
+        apps_box.pack_start(self.apps, False, False, 0)
+        apps_box.set_margin_top(10)
+        content.pack_start(apps_box, False, False, 0)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
-        scroll.add(self.grid)
+        scroll.add(content)
         root.pack_start(scroll, True, True, 0)
         self.empty = Gtk.Label(label="No windows")
         self.empty.get_style_context().add_class("empty")
@@ -316,18 +340,100 @@ class Overview(Gtk.Window):
     def filter(self):
         self.grid.invalidate_filter()
         shown = [c for c in self.grid.get_children() if self.matches(c)]
-        self.empty.set_visible(not shown)
+        apps = self.find_apps(self.search.get_text().strip())
+        for child in self.apps.get_children():
+            child.destroy()
+        for app in apps:
+            self.apps.add(self.app_card(app))
+        self.apps.show_all()
+        self.apps_title.set_visible(bool(apps))
+        self.apps.set_visible(bool(apps))
+        self.grid.set_visible(bool(shown))
+        self.empty.set_visible(not shown and not apps)
+        self.empty.set_text("No windows" if not self.search.get_text() else "Nothing found")
         if shown and (self.search.get_text() or not self.selected()):
             self.grid.select_child(shown[0])
+        elif not shown and apps:
+            self.apps.select_child(self.apps.get_child_at_index(0))
+
+    def find_apps(self, text):
+        """Installed apps matching the search, best first (name, keywords, description…)."""
+        if not text:
+            return []
+        found, seen = [], set()
+        for group in DesktopAppInfo.search(text):
+            for desktop_id in group:
+                if desktop_id in seen:
+                    continue
+                seen.add(desktop_id)
+                try:
+                    app = DesktopAppInfo.new(desktop_id)
+                except TypeError:
+                    continue
+                if app and app.should_show():
+                    found.append(app)
+                if len(found) == 8:
+                    return found
+        return found
+
+    def app_card(self, app):
+        child = Gtk.FlowBoxChild()
+        child.app = app
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.get_style_context().add_class("app")
+        box.set_size_request(120, -1)
+        icon = app.get_icon() or Gio.ThemedIcon.new("application-x-executable")
+        image = Gtk.Image.new_from_gicon(icon, Gtk.IconSize.DIALOG)
+        image.set_pixel_size(64)
+        box.pack_start(image, False, False, 0)
+        label = Gtk.Label(label=app.get_display_name() or app.get_name())
+        label.set_ellipsize(3)
+        label.set_max_width_chars(14)
+        box.pack_start(label, False, False, 0)
+        child.add(box)
+        child.set_tooltip_text(app.get_description() or app.get_display_name() or "")
+        return child
 
     def selected(self):
         sel = self.grid.get_selected_children()
-        return sel[0] if sel and self.matches(sel[0]) else None
+        return sel[0] if sel and self.matches(sel[0]) and self.grid.get_visible() else None
 
     def activate_selected(self):
+        focus = self.get_focus()
+        if isinstance(focus, Gtk.FlowBoxChild) and hasattr(focus, "app"):
+            self.launch(focus.app)
+            return
         child = self.selected()
         if child:
             self.go(child.win)
+            return
+        sel = self.apps.get_selected_children()
+        if sel and self.apps.get_visible():
+            self.launch(sel[0].app)
+
+    def keynav_failed(self, box, direction):
+        """Arrows go from the windows down to the apps, and back up."""
+        if direction == Gtk.DirectionType.DOWN and box is self.grid and self.apps.get_visible():
+            target = self.apps.get_child_at_index(0)
+            other = self.apps
+        elif direction == Gtk.DirectionType.UP and box is self.apps and self.grid.get_visible():
+            shown = [c for c in self.grid.get_children() if self.matches(c)]
+            target = shown[-1] if shown else None
+            other = self.grid
+        else:
+            return False
+        if target:
+            box.unselect_all()
+            other.select_child(target)
+            target.grab_focus()
+            return True
+        return False
+
+    def launch(self, app):
+        self.hide()
+        subprocess.Popen([os.path.expanduser("~/.local/bin/sway-kit-launch"), app.get_filename() or app.get_id()],
+                         start_new_session=True)
+        self.quit()
 
     def key(self, _w, event):
         key = event.keyval
@@ -342,7 +448,7 @@ class Overview(Gtk.Window):
             self.activate_selected()
             return True
         if key in (Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_Left, Gdk.KEY_Right) and self.search.has_focus():
-            child = self.selected()
+            child = self.selected() or next(iter(self.apps.get_selected_children()), None)
             if child:
                 child.grab_focus()
                 return False
