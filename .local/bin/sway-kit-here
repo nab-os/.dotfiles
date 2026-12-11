@@ -8,6 +8,11 @@
 # kit's panels read SWAY_KIT_OUTPUT and open there anyway; other menus open on your screen.
 out=${WAYBAR_OUTPUT_NAME:-}
 if [ "${1:-}" = --output ]; then out=$2; shift 2; fi
+# "ipad": the iPad's virtual screen, whatever its number this time (its bar is ready-made)
+if [ "$out" = ipad ]; then
+    out=${SWAY_KIT_IPAD_OUTPUT:-$(cat "${XDG_RUNTIME_DIR:-/tmp}/sway-kit-ipad" 2>/dev/null)}
+    [ -n "$out" ] || out=$(swaymsg -t get_outputs | jq -r '[.[] | select(.active and (.name | startswith("HEADLESS")))][0].name // empty')
+fi
 export SWAY_KIT_OUTPUT=$out
 case $out in
     ""|HEADLESS-*) ;;

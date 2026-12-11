@@ -30,9 +30,9 @@ for name in names:
     one["output"] = name
     bars.append(one)
 # One more for whatever virtual screen iPad mode creates (HEADLESS-n, a new n each time): waybar
-# puts it up by itself when that screen appears. No screen name in its clicks: waybar ignores
-# the iPad's taps anyway.
-ipad = json.loads(json.dumps(bar))
+# puts it up by itself when that screen appears. Its clicks say "--output ipad": sway-kit-here
+# finds the screen's current name, and the kit's panels open there.
+ipad = json.loads(json.dumps(bar).replace(json.dumps(marker)[1:-1], json.dumps(f"{marker}--output ipad ")[1:-1]))
 ipad["output"] = ["HEADLESS-%d" % i for i in range(1, 100)]
 bars.append(ipad)
 json.dump(bars, open(gen, "w"), indent=2)

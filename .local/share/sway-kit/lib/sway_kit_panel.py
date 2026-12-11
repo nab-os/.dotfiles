@@ -151,7 +151,10 @@ class Panel(Gtk.Window):
         GtkLayerShell.init_for_window(self)
         GtkLayerShell.set_namespace(self, "sway-kit-panel")
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+        # On the iPad's screen the panel must not take the keyboard: it is the desk user's.
+        on_ipad = os.environ.get("SWAY_KIT_OUTPUT", "").startswith("HEADLESS")
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE if on_ipad
+                                        else GtkLayerShell.KeyboardMode.EXCLUSIVE)
         monitor = focused_monitor()
         if monitor:
             GtkLayerShell.set_monitor(self, monitor)
