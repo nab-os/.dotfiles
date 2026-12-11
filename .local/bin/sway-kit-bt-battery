@@ -1,50 +1,75 @@
 #!/usr/bin/python3 -I
-"""Low-battery warnings for Bluetooth devices (like GNOME's Bluetooth Battery Meter).
+"""Battery of your wireless devices (like GNOME's Bluetooth Battery Meter), from UPower, which
+sees Bluetooth devices (BlueZ) and those the kernel reports (game controllers, some mice):
 
-Every 5 minutes, reads the battery of connected devices from BlueZ and notifies once per
-device at 15 % or less; it warns again only after the device went back above 20 %.
-0 % is taken as "no reading" (many devices report 0 when they can't measure, e.g. on USB).
-Started by the sway config. Headsets that only report over HFP may need BlueZ's
-`Experimental = true` in /etc/bluetooth/main.conf.
+  sway-kit-bt-battery status   JSON for waybar's custom/devices: icon + % per device that reports
+                               one (hidden when none), tooltip: names; class "low" at 15 % or less
+  sway-kit-bt-battery          watch: a notification once per device at 15 % or less (again only
+                               after it went back above 20 %); started by the sway config
+
+0 % is taken as "no reading" (many devices report 0 when they can't measure). Headsets report
+over BlueZ's experimental battery API: `Experimental = true` in /etc/bluetooth/main.conf.
 """
 import json
 import subprocess
+import sys
 import time
 
 LOW, RESET, EVERY = 15, 20, 300
+ICONS = {"gaming-input": chr(0xf11b), "keyboard": chr(0xf11c), "mouse": chr(0xf245),
+         "headset": chr(0xf025), "headphones": chr(0xf025), "speakers": chr(0xf028),
+         "phone": chr(0xf10b), "tablet": chr(0xf10a)}
 
 
 def devices():
-    out = subprocess.run(["busctl", "--system", "--json=short", "call", "org.bluez", "/",
-                          "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"],
-                         capture_output=True, text=True).stdout
-    try:
-        objects = json.loads(out)["data"][0]
-    except (ValueError, KeyError, IndexError):
-        return []
+    """[(name, kind, percent)] for devices other than the computer's own battery."""
+    out = subprocess.run(["upower", "--dump"], capture_output=True, text=True).stdout
     found = []
-    for path, ifaces in objects.items():
-        dev, bat = ifaces.get("org.bluez.Device1"), ifaces.get("org.bluez.Battery1")
-        if dev and bat and dev.get("Connected", {}).get("data"):
-            found.append((path, (dev.get("Alias") or dev.get("Name") or {}).get("data", "Device"),
-                          bat.get("Percentage", {}).get("data")))
+    for block in out.split("\n\n"):
+        lines = block.splitlines()
+        if not lines or "DisplayDevice" in lines[0] or "line_power" in lines[0]:
+            continue
+        info, kind = {}, ""
+        for line in lines[1:]:
+            if ":" in line:
+                k, v = line.split(":", 1)
+                info[k.strip()] = v.strip()
+            elif line.startswith("  ") and line.strip() and not kind:
+                kind = line.strip()               # "keyboard", "gaming-input", "headset"…
+        if info.get("power supply") == "yes" or "percentage" not in info:
+            continue
+        try:
+            pct = round(float(info["percentage"].rstrip("%")))
+        except ValueError:
+            continue
+        if pct > 0:
+            found.append((info.get("model") or info.get("native-path", "Device"), kind, pct))
     return found
 
 
-def main():
+def status():
+    devs = devices()
+    if not devs:
+        print(json.dumps({"text": "", "class": "none"}))
+        return
+    text = "  ".join(f"{ICONS.get(k, chr(0xf240))} {p}%" for _, k, p in devs)
+    tip = "\n".join(f"{n}: {p}%" for n, _, p in devs)
+    low = any(p <= LOW for _, _, p in devs)
+    print(json.dumps({"text": text, "tooltip": tip, "class": "low" if low else "ok"}))
+
+
+def watch():
     warned = set()
     while True:
-        for path, name, pct in devices():
-            if not isinstance(pct, int) or pct == 0:
-                continue
-            if pct <= LOW and path not in warned:
-                warned.add(path)
-                subprocess.run(["notify-send", "-a", "Bluetooth", "-u", "critical", "-i", "battery-low-symbolic",
+        for name, _, pct in devices():
+            if pct <= LOW and name not in warned:
+                warned.add(name)
+                subprocess.run(["notify-send", "-a", "Devices", "-u", "critical", "-i", "battery-low-symbolic",
                                 f"{name}: battery low", f"{pct}% left"])
             elif pct > RESET:
-                warned.discard(path)
+                warned.discard(name)
         time.sleep(EVERY)
 
 
 if __name__ == "__main__":
-    main()
+    status() if len(sys.argv) > 1 and sys.argv[1] == "status" else watch()

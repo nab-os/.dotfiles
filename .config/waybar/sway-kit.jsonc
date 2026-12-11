@@ -265,7 +265,7 @@
         "format-off": "\uf293",
         "format-disabled": "\uf293",
         "format-connected": "\uf293 {num_connections}",
-        "format-connected-battery": "\uf293 {device_battery_percentage}%",
+        "format-connected-battery": "\uf293 {num_connections}",
         "tooltip-format": "Bluetooth {status}",
         "tooltip-format-connected": "{device_enumerate}",
         "tooltip-format-enumerate-connected": "{device_alias}",
@@ -353,11 +353,18 @@
             "sway/language",
             "network",
             "bluetooth",
+            "custom/devices",
             "pulseaudio",
             "backlight",
             "battery",
             "custom/notification",
             "custom/power"
         ]
+    },
+    "custom/devices": {
+        "exec": "~/.local/bin/sway-kit-bt-battery status",
+        "return-type": "json",
+        "interval": 60,
+        "on-click": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-bluetooth"
     }
 }
