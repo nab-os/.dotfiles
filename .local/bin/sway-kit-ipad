@@ -2,7 +2,7 @@
 # The iPad as a second seat on its own virtual screen (control centre "iPad" toggle):
 #   sway-kit-ipad on|off|status
 # On: a virtual screen (HEADLESS-n) at the iPad's resolution, far from your screens, with an
-# "iPad" workspace; Weylus's pen/touch/mouse/keyboard ("Weylus … - ipad") get their own seat
+# "iPad" workspace (999:iPad); Weylus's pen/touch/mouse/keyboard ("Weylus … - ipad") get their own seat
 # (own cursor and focus) pinned to that screen; screen sharing hands it to Weylus; Weylus starts.
 # Off: Weylus stops (nothing listens on the network), the screen and the seat go, sharing is
 # normal again. While on, copy/paste may misbehave in some apps (the clipboard is per seat).
@@ -41,7 +41,8 @@ on)
         swaymsg "input \"5889:5889:Weylus_${d}_-_ipad\" map_to_output $out" >/dev/null
     done
     here=$(swaymsg -t get_outputs | jq -r '.[] | select(.focused) | .name')
-    swaymsg "focus output $out; workspace iPad; focus output $here" >/dev/null
+    # Numbered as well as named: swaysome (Super+number) crashes on a workspace without a number
+    swaymsg "focus output $out; workspace 999:iPad; focus output $here" >/dev/null
     # Screen sharing picks the iPad screen by itself while this is on
     [ -f "$xdpw" ] && cp "$xdpw" "$state.xdpw"
     mkdir -p "$(dirname "$xdpw")"
