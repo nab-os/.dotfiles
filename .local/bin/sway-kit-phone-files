@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
-"""A notification for each file your phone sends with KDE Connect, with Open / Show in folder.
+"""A notification for each file your phone sends with KDE Connect, with Open / Copy / Show in folder
+(Copy: a picture as the image itself, anything else as the file).
 
 Watches ~/Downloads/KDE Connect (the folder KDE Connect saves into, set per device in
 ~/.config/kdeconnect/<device>/kdeconnect_share/config); files still arriving (.part) are
@@ -30,7 +31,7 @@ def announce(path):
         name = os.path.basename(path)
         try:                                # 5 minutes at most: never wait forever on a click
             p = subprocess.run(["notify-send", "-a", "KDE Connect", "-i", "kdeconnect", "--wait",
-                                "-A", "open=Open", "-A", "folder=Show in folder",
+                                "-A", "open=Open", "-A", "copy=Copy", "-A", "folder=Show in folder",
                                 "File received from your phone", name],
                                capture_output=True, text=True, timeout=300)
         except subprocess.TimeoutExpired:
@@ -38,9 +39,22 @@ def announce(path):
         choice = p.stdout.strip()
         if choice == "open":
             subprocess.Popen(["xdg-open", path])
+        elif choice == "copy":
+            copy(path)
         elif choice == "folder":
             subprocess.Popen(["nautilus", "--select", path])
     threading.Thread(target=ask, daemon=True).start()
+
+
+def copy(path):
+    """To the clipboard: a picture as the image itself (pastes into chats, editors), anything
+    else as the file (pastes into the file manager, upload boxes)."""
+    mime = Gio.content_type_guess(path, None)[0] or ""
+    if mime.startswith("image/"):
+        with open(path, "rb") as f:
+            subprocess.run(["wl-copy", "--type", mime], stdin=f)
+    else:
+        subprocess.run(["wl-copy", "--type", "text/uri-list", Gio.File.new_for_path(path).get_uri()])
 
 
 def changed(_monitor, file, other, event):
