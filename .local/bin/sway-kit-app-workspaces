@@ -4,7 +4,8 @@
 A new window that opens on a workspace showing another app moves to its app's workspace on
 the same screen if there is one, else to the first free workspace there (11-19 on the first
 screen with swaysome), and the view follows it. Windows of the same app stay together.
-Floating windows (dialogs) stay where they open, and so does anything on a named workspace
+Floating windows (dialogs, prompts, windows floated by a rule) stay on the workspace they open
+on and do not count as another app; nor is anything on a named workspace moved
 (e.g. "iPad"). Empty workspaces disappear by themselves, as in GNOME.
 
 Off while ~/.config/sway/no-app-workspaces exists (touch it to tile apps side by side again).
@@ -12,6 +13,7 @@ Off while ~/.config/sway/no-app-workspaces exists (touch it to tile apps side by
 import json
 import os
 import subprocess
+import time
 
 OFF = os.path.expanduser("~/.config/sway/no-app-workspaces")
 
@@ -68,12 +70,18 @@ def place(con):
     app = ident(con)
     if not app:
         return
+    # Sway applies `for_window … floating enable` rules just after announcing a window, so the
+    # event can say "tiled" for a window that ends up floating: look again a moment later.
+    time.sleep(0.1)
     spaces = workspaces()
     here = next(((ws, out, wins) for ws, out, wins in spaces
                  if any(w["id"] == con["id"] for w in wins)), None)
     if here is None:
         return
     ws, output, wins = here
+    if next(w for w in wins if w["id"] == con["id"]).get("type") == "floating_con":
+        return                                 # floating (dialog, rule): stays where it opened
+    wins = [w for w in wins if w.get("type") != "floating_con"]   # floating ones don't count
     num = ws.get("num", -1)
     if num < 1:                                # named workspace (iPad…): leave it
         return
