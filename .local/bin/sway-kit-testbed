@@ -1,0 +1,66 @@
+#!/bin/sh
+# A second, throwaway sway to try risky things in (seats, scale, on-screen keyboards, a new
+# terminal…) without touching the session you are working in.
+#
+#   sway-kit-testbed start [--window]   start it: invisible (headless) by default, or as a
+#                                       window on your desktop to look at and click in
+#   sway-kit-testbed stop               end it and everything running inside
+#   sway-kit-testbed status
+#   sway-kit-testbed msg ARGS…          swaymsg, to the testbed (seat, output, focus… commands)
+#   sway-kit-testbed run CMD…           run a command inside and wait for it
+#   sway-kit-testbed spawn CMD…         start a program inside (in the background)
+#   sway-kit-testbed type TEXT          type text inside (wtype: a virtual keyboard)
+#   sway-kit-testbed key KEY            press one key inside (wtype -k, e.g. Return)
+#   sway-kit-testbed shot FILE.png      screenshot of the testbed
+#   sway-kit-testbed env                prints the variables that point a shell at it
+#
+# It has its own bare config (one 1920x1080 screen, seat0), none of yours: nothing in it talks
+# to systemd or changes your session. Its process is named "sway-testbed", so the kit's
+# "is sway running" checks don't mistake it for your desktop.
+set -eu
+dir=${XDG_RUNTIME_DIR:-/tmp}/sway-kit-testbed
+sock=$dir/sway.sock
+inside() { env -u DISPLAY WAYLAND_DISPLAY="$(cat "$dir/display")" SWAYSOCK="$sock" I3SOCK="$sock" "$@"; }
+alive() { [ -S "$sock" ] && swaymsg -s "$sock" -t get_version >/dev/null 2>&1; }
+need() { alive || { echo "sway-kit-testbed: not running (sway-kit-testbed start)" >&2; exit 1; }; }
+
+case ${1:-status} in
+    start)
+        alive && { echo "already running"; exit 0; }
+        rm -rf "$dir"; mkdir -p "$dir"
+        ln -s "$(command -v sway)" "$dir/sway-testbed"
+        cat > "$dir/config" <<'EOF'
+xwayland disable
+output * bg #1e1e2e solid_color
+output * resolution 1920x1080
+seat seat0 fallback true
+default_border pixel 2
+focus_follows_mouse no
+EOF
+        if [ "${2:-}" = --window ]; then
+            SWAYSOCK=$sock WLR_BACKENDS=wayland setsid "$dir/sway-testbed" -c "$dir/config" >"$dir/sway.log" 2>&1 &
+        else
+            env -u WAYLAND_DISPLAY -u DISPLAY SWAYSOCK="$sock" WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
+                setsid "$dir/sway-testbed" -c "$dir/config" >"$dir/sway.log" 2>&1 &
+        fi
+        for _ in $(seq 50); do alive && break; sleep 0.1; done
+        alive || { echo "sway-kit-testbed: did not start, see $dir/sway.log" >&2; tail -5 "$dir/sway.log" >&2; exit 1; }
+        swaymsg -s "$sock" "exec echo \$WAYLAND_DISPLAY > $dir/display" >/dev/null
+        for _ in $(seq 30); do [ -s "$dir/display" ] && break; sleep 0.1; done
+        echo "testbed up: display $(cat "$dir/display"), socket $sock" ;;
+    stop)
+        if alive; then swaymsg -s "$sock" exit >/dev/null 2>&1 || true; fi
+        sleep 0.5; pkill -x sway-testbed 2>/dev/null || true
+        rm -rf "$dir"; echo "testbed stopped" ;;
+    status)
+        if alive; then echo "running: display $(cat "$dir/display")"; swaymsg -s "$sock" -t get_seats | jq -r '.[] | "  seat \(.name): \(.devices | length) devices"'
+        else echo "not running"; fi ;;
+    msg)    need; shift; swaymsg -s "$sock" "$@" ;;
+    run)    need; shift; inside "$@" ;;
+    spawn)  need; shift; inside setsid "$@" >>"$dir/spawn.log" 2>&1 </dev/null & ;;
+    type)   need; shift; inside wtype "$*" ;;
+    key)    need; shift; inside wtype -k "$1" ;;
+    shot)   need; inside grim "$2" ;;
+    env)    need; echo "WAYLAND_DISPLAY=$(cat "$dir/display") SWAYSOCK=$sock" ;;
+    *)      sed -n '2,18p' "$0" ;;
+esac
