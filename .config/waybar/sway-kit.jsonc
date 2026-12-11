@@ -244,6 +244,13 @@
         "on-click": "~/.local/bin/sway-kit-here swaymsg kill",
         "on-click-right": "~/.local/bin/sway-kit-here ~/.local/bin/sway-window-menu"
     },
+    "custom/large-ui": {
+        "exec": "~/.local/bin/sway-kit-large-ui status",
+        "return-type": "json",
+        "interval": 60,
+        "signal": 11,
+        "on-click": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-large-ui toggle"
+    },
     "custom/display": {
         "format": "\uf108",
         "tooltip-format": "Screens: extend, mirror, only one (Super+Shift+P)",
@@ -359,6 +366,7 @@
             "image#claude-sudo",
             "idle_inhibitor",
             "custom/display",
+            "custom/large-ui",
             "custom/lights",
             "sway/language",
             "network",
