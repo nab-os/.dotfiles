@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Sway (GNOME apps)
+Comment=Your sway config with GNOME apps, keys and services
+Exec=/usr/local/bin/sway-gnome-session
+Type=Application
+DesktopNames=sway

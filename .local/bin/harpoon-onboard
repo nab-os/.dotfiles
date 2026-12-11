@@ -1,0 +1,120 @@
+#!/usr/bin/python3 -I
+"""Corsair Harpoon (RGB Pro): save DPI and light settings in the mouse itself.
+
+  harpoon-onboard status          live and saved DPI stages, colours
+  harpoon-onboard light off|on    blacks out (or restores) every DPI stage's colour
+  harpoon-onboard dpi 9000        selects the stage with that DPI as the power-on default
+
+Settings are written to the mouse's memory, so they survive replugging and need no
+program running. The colours "light off" replaces are kept in
+~/.local/state/sway-kit/mouse-light.json for "light on". Pointer speed is sway's
+(input 6940:7029:Corsair_CORSAIR_HARPOON_RGB_PRO_Gaming_Mouse in kit/20-keyboards.conf).
+Talks to the mouse the way ckb-next does; needs finish-install.sh's udev rule (or root).
+"""
+import glob
+import json
+import os
+import re
+import select
+import sys
+import time
+
+SAVE = os.path.expanduser("~/.local/state/sway-kit/mouse-light.json")
+CORSAIR_DEFAULTS = [[255, 0, 0], [255, 0, 0], [255, 255, 255], [0, 255, 0], [128, 0, 128], [0, 191, 255]]
+SET, GET, MOUSE, DPI, DPIPROF = 0x07, 0x0E, 0x13, 0x02, 0xD0
+LIVE, SAVED = 0, 1
+
+
+def find():
+    nodes = {}
+    for d in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
+        uevent = open(f"{d}/device/uevent").read()
+        if not re.search(r"HID_ID=0003:00001B1C:0000(1B3C|1B75)", uevent):
+            continue
+        desc = open(f"{d}/device/report_descriptor", "rb").read()
+        kind = "cmd" if desc.startswith(b"\x06\xc2\xff") else "reply" if desc.startswith(b"\x05\x01") else None
+        if kind:
+            nodes[kind] = "/dev/" + os.path.basename(d)
+    if len(nodes) != 2:
+        sys.exit("no Corsair Harpoon found")
+    return os.open(nodes["cmd"], os.O_RDWR), os.open(nodes["reply"], os.O_RDONLY | os.O_NONBLOCK)
+
+
+CMD, REPLY = find()
+
+
+def send(*pkt):
+    os.write(CMD, bytes([0]) + bytes(pkt) + bytes(64 - len(pkt)))
+    time.sleep(0.02)
+
+
+def get(sub, where):
+    try:
+        while os.read(REPLY, 64):
+            pass
+    except BlockingIOError:
+        pass
+    send(GET, MOUSE, sub, where)
+    end = time.monotonic() + 1
+    while time.monotonic() < end:
+        if select.select([REPLY], [], [], 0.1)[0]:
+            d = os.read(REPLY, 64)
+            if d[:4] == bytes([GET, MOUSE, sub, where]):
+                return d
+    sys.exit("the mouse didn't answer")
+
+
+def stages(where):
+    return [(d[5] | d[6] << 8, list(d[9:12])) for d in (get(DPIPROF + i, where) for i in range(6))]
+
+
+def write_stage(i, dpi, rgb, where):
+    send(SET, MOUSE, DPIPROF + i, where, 0, dpi & 0xFF, dpi >> 8, dpi & 0xFF, dpi >> 8, *rgb)
+
+
+def set_colours(colours):
+    for where in (SAVED, LIVE):
+        for i, (dpi, _) in enumerate(stages(where)):
+            write_stage(i, dpi, colours[i], where)
+    send(SET, MOUSE, DPI, LIVE, get(DPI, LIVE)[4])  # refresh the LED
+
+
+def status():
+    for name, where in (("live ", LIVE), ("saved", SAVED)):
+        cur = get(DPI, where)[4]
+        print(name, "  ".join(f"{'[' if i == cur else ''}{dpi} #{bytes(c).hex()}{']' if i == cur else ''}"
+                              for i, (dpi, c) in enumerate(stages(where))))
+
+
+def main():
+    args = sys.argv[1:]
+    if args == ["status"] or not args:
+        status()
+    elif args == ["light", "off"]:
+        saved = [c for _, c in stages(SAVED)]
+        if any(any(c) for c in saved):
+            os.makedirs(os.path.dirname(SAVE), exist_ok=True)
+            with open(SAVE, "w") as f:
+                json.dump(saved, f)
+        set_colours([[0, 0, 0]] * 6)
+        status()
+    elif args == ["light", "on"]:
+        try:
+            colours = json.load(open(SAVE))
+        except (OSError, ValueError):
+            colours = CORSAIR_DEFAULTS
+        set_colours(colours)
+        status()
+    elif len(args) == 2 and args[0] == "dpi" and args[1].isdigit():
+        values = [dpi for dpi, _ in stages(SAVED)]
+        if int(args[1]) not in values:
+            sys.exit(f"no stage has {args[1]} DPI; stages: {values}")
+        idx = values.index(int(args[1]))
+        send(SET, MOUSE, DPI, SAVED, idx)
+        send(SET, MOUSE, DPI, LIVE, idx)
+        status()
+    else:
+        sys.exit(__doc__.strip())
+
+
+main()

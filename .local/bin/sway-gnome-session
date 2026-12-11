@@ -1,0 +1,33 @@
+#!/bin/sh
+# Login-screen entry "Sway (GNOME apps)": the environment GNOME used to set up, then sway.
+export XDG_CURRENT_DESKTOP=sway
+export XDG_SESSION_DESKTOP=sway
+# GDM names it after the entry (sway-gnome); apps like Weylus would take that for GNOME
+export DESKTOP_SESSION=sway
+export XDG_SESSION_TYPE=wayland
+# GNOME's SSH agent (gcr) keeps working outside GNOME
+[ -S "$XDG_RUNTIME_DIR/gcr/ssh" ] && export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/gcr/ssh"
+# Native Wayland for Qt, Electron and Java apps
+export QT_QPA_PLATFORM="wayland;xcb"
+export ELECTRON_OZONE_PLATFORM_HINT=auto
+export _JAVA_AWT_WM_NONREPARENTING=1
+
+# With NVIDIA's driver loaded, sway refuses to start unless told; it only needs the GPUs
+# that have screens (on this laptop the Intel one), apps can still use NVIDIA (prime-run).
+if [ -d /sys/module/nvidia ]; then
+    set -- --unsupported-gpu "$@"
+    devs=""
+    for card in /sys/class/drm/card[0-9]*; do
+        case ${card##*/} in *-*) continue ;; esac
+        ls -d "$card/${card##*/}"-* >/dev/null 2>&1 || continue
+        [ "$(basename "$(readlink -f "$card/device/driver")")" = nvidia ] && continue
+        devs="${devs:+$devs:}/dev/dri/${card##*/}"
+    done
+    [ -n "$devs" ] && export WLR_DRM_DEVICES="$devs"
+fi
+sway "$@"
+status=$?
+# sway has exited: stop the session's services (notification centre, autostart apps…) so the
+# next login starts them fresh. The user manager itself can outlive the session.
+systemctl --user stop sway-session.target graphical-session.target 2>/dev/null
+exit $status
