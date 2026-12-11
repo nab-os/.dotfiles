@@ -32,7 +32,8 @@ def announce(path):
         # sway-kit-notify, not notify-send: notify-send 0.8.8 drops the buttons. It waits 5 minutes
         # at most for a click.
         p = subprocess.run([os.path.expanduser("~/.local/bin/sway-kit-notify"), "-a", "KDE Connect",
-                            "-i", "kdeconnect", "-A", "open=Open", "-A", "copy=Copy",
+                            "-i", "kdeconnect", "-p", "20",          # 20 s on screen: you are looking at the phone
+                            "-A", "open=Open", "-A", "copy=Copy",
                             "-A", "folder=Show in folder", "File received from your phone", name],
                            capture_output=True, text=True)
         choice = p.stdout.strip()

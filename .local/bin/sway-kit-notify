@@ -1,12 +1,14 @@
 #!/usr/bin/python3 -I
 """A notification with buttons, and which one was clicked:
-    sway-kit-notify [-a APP] [-i ICON] [-t SECONDS] -A KEY=Label [-A KEY=Label…] SUMMARY [BODY]
+    sway-kit-notify [-a APP] [-i ICON] [-t SECONDS] [-p SECONDS] -A KEY=Label [-A KEY=Label…] SUMMARY [BODY]
 
 Prints the KEY of the button clicked (nothing if it was dismissed or ran out) and exits.
 Used like `notify-send --wait -A …`, which no longer shows buttons here: notify-send 0.8.8
 decides "actions are not supported by this notifications server" and drops them, although
 swaync supports them. This talks to the notification service directly (D-Bus).
--t: how long to wait for a click (default 300 s). ICON: an icon name or an image file.
+-t: how long to wait for a click (default 300 s). -p: how long the popup stays on screen
+(default: the notification centre's own, 6 s; it stays in the centre after that).
+ICON: an icon name or an image file.
 """
 import sys
 
@@ -18,7 +20,7 @@ from gi.repository import Gio, GLib  # noqa: E402
 NAME, PATH, IFACE = "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications"
 
 
-def notify(summary, body="", app="", icon="", actions=(), wait=300):
+def notify(summary, body="", app="", icon="", actions=(), wait=300, popup=0):
     """Shows it; returns the clicked action's key, or None."""
     bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     loop = GLib.MainLoop()
@@ -43,7 +45,7 @@ def notify(summary, body="", app="", icon="", actions=(), wait=300):
     if icon.startswith("/"):
         hints["image-path"] = GLib.Variant("s", icon)
     reply = bus.call_sync(NAME, PATH, IFACE, "Notify",
-                          GLib.Variant("(susssasa{sv}i)", (app, 0, icon, summary, body, flat, hints, -1)),
+                          GLib.Variant("(susssasa{sv}i)", (app, 0, icon, summary, body, flat, hints, popup * 1000 if popup else -1)),
                           GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 5000, None)
     state["id"] = reply.unpack()[0]
     if actions:
@@ -59,7 +61,7 @@ def notify(summary, body="", app="", icon="", actions=(), wait=300):
 def main():
     args = sys.argv[1:]
     app = icon = ""
-    wait, actions, rest = 300, [], []
+    wait, popup, actions, rest = 300, 0, [], []
     while args:
         a = args.pop(0)
         if a == "-a" and args:
@@ -68,6 +70,8 @@ def main():
             icon = args.pop(0)
         elif a == "-t" and args:
             wait = int(args.pop(0))
+        elif a == "-p" and args:
+            popup = int(args.pop(0))
         elif a == "-A" and args:
             key, _, text = args.pop(0).partition("=")
             actions.append((key, text or key))
@@ -75,7 +79,7 @@ def main():
             rest.append(a)
     if not rest:
         sys.exit(__doc__)
-    choice = notify(rest[0], rest[1] if len(rest) > 1 else "", app, icon, actions, wait)
+    choice = notify(rest[0], rest[1] if len(rest) > 1 else "", app, icon, actions, wait, popup)
     if choice:
         print(choice)
 
