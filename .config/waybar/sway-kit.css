@@ -29,7 +29,6 @@ window#waybar { background: transparent; color: @text; }
     padding: 0 6px;
 }
 
-#custom-launcher { color: @mauve; font-size: 16px; padding: 0 12px 0 10px; }
 #workspaces button {
     color: @overlay0;
     background: transparent;

@@ -109,7 +109,6 @@
     "margin-right": 10,
     "spacing": 0,
     "modules-left": [
-        "custom/launcher",
         "sway/workspaces",
         "sway/mode",
         "sway/scratchpad",
@@ -132,11 +131,6 @@
         "custom/notification",
         "custom/power"
     ],
-    "custom/launcher": {
-        "format": "\uf00a",
-        "tooltip-format": "Apps (right-click an app to pin it to the favourites)",
-        "on-click": "pkill -x rofi || rofi -show apps -modi apps:$HOME/.local/bin/sway-kit-apps -theme ~/.config/rofi/sway-kit-drawer.rasi"
-    },
     "sway/workspaces": {
         "disable-scroll": false,
         "format": "{name}"
