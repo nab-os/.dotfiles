@@ -1,157 +1,210 @@
-#!/bin/sh
-# Bluetooth panel (click the Bluetooth icon in the bar):
-#   on/off · pair a new device (scan, click to pair + trust + connect) · paired devices with
-#   battery (click: connect/disconnect, right-click: forget) · blueman for everything else.
-# Pairing goes through BlueZ's D-Bus API, so code confirmations use blueman's agent prompt.
-dmenu=${SWAY_KIT_DMENU:-$HOME/.local/bin/sway-kit-dmenu}
-tmp=$(mktemp -d)
-scan_pid=""
-cleanup() {
-    [ -n "$scan_pid" ] && kill "$scan_pid" 2>/dev/null
-    rm -rf "$tmp"
-}
-trap cleanup EXIT
-TAB=$(printf '\t')
-US=$(printf '\037')
-note() { notify-send -i bluetooth "Bluetooth" "$1" 2>/dev/null || true; }
-esc() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
-start_rows() { : > "$tmp/rows"; : > "$tmp/actions"; }
-row() {  # row ACTION ARG ICON TEXT
-    printf '%s\0icon\037%s\n' "$4" "$3" >> "$tmp/rows"
-    printf '%s\t%s\n' "$1" "$2" >> "$tmp/actions"
-}
-# pick PROMPT [rofi options]: shows the rows, sets $action/$arg; returns rofi's exit code
-# (10 = right-click / Alt+P on the highlighted row)
-pick() {
-    prompt=$1; shift
-    i=$("$dmenu" "$prompt" -format i -markup-rows "$@" < "$tmp/rows"); status=$?
-    action=""; arg=""
-    [ -n "$i" ] || return 1
-    line=$(sed -n "$((i + 1))p" "$tmp/actions")
-    action=${line%%"$TAB"*}; arg=${line#*"$TAB"}
-    return $status
-}
-device_icon() {
-    icon=$(printf '%s\n' "$1" | awk -F': ' '/^\tIcon:/ { print $2; exit }')
-    [ "$icon" = audio-card ] && icon=audio-speakers   # bluez calls speakers "audio-card"
-    echo "${icon:-bluetooth}"
-}
-dev_path() {  # D-Bus object of a device, e.g. /org/bluez/hci0/dev_AA_BB_…
-    busctl --system tree org.bluez 2>/dev/null | grep -oE "/org/bluez/hci[0-9]+/dev_$(echo "$1" | tr : _)" | head -1
-}
+#!/usr/bin/python3 -I
+"""Bluetooth panel (click the Bluetooth or device-battery icon in the bar):  sway-kit-bluetooth
 
-# All devices in one D-Bus call (~15 ms): MAC, name, paired, connected, icon, RSSI, battery,
-# separated by \037 (a tab would collapse empty fields in `read`)
-devices_tsv() {
-    busctl --system --json=short call org.bluez / org.freedesktop.DBus.ObjectManager GetManagedObjects 2>/dev/null \
-        | jq -r '.data[0] | to_entries[] | select(.value["org.bluez.Device1"]) | .value as $v
-                 | $v["org.bluez.Device1"] as $d
-                 | [$d.Address.data, ($d.Name.data // ""), ($d.Paired.data | tostring),
-                    ($d.Connected.data | tostring), ($d.Icon.data // ""),
-                    (($d.RSSI.data // "") | tostring), (($v["org.bluez.Battery1"].Percentage.data // "") | tostring)]
-                 | join("\u001f")'
-}
+On/off switch; paired devices with their battery (click: connect / disconnect, right-click:
+forget); "Pair a new device" scans while it is open and lists what it finds (click: pair, trust
+and connect; code confirmations come from blueman's agent). Follows changes live.
+"""
+import atexit
+import os
+import subprocess
+import sys
 
-# Streams rows to rofi as devices are found (the list opens at once and fills in live).
-# Each row's action is written before the row itself, so rofi's index always matches.
-feed_found() {
-    printf 'wait\t-\n' >> "$tmp/actions"
-    printf '%s\0icon\037%s\n' "Searching…  <span alpha='60%'>put your device in pairing mode, it appears below</span>" view-refresh-symbolic
-    : > "$tmp/seen"
-    for _ in $(seq 120); do
-        devices_tsv | while IFS="$US" read -r mac name paired conn icon rssi battery; do
-            [ "$paired" = false ] && [ -n "$name" ] && [ -n "$rssi" ] || continue   # unpaired, named, in range
-            grep -qxF "$mac" "$tmp/seen" && continue
-            echo "$mac" >> "$tmp/seen"
-            [ "$icon" = audio-card ] && icon=audio-speakers
-            printf '%s\t%s\n' "$mac" "$name" >> "$tmp/found"
-            printf 'pair\t%s\n' "$mac" >> "$tmp/actions"
-            printf '%s\0icon\037%s\n' "$(esc "$name")" "${icon:-bluetooth}" || exit 1
-        done || exit 0
-        sleep 1
-    done
-}
+sys.path.insert(0, os.path.expanduser("~/.local/share/sway-kit/lib"))
+from sway_kit_panel import GLib, Gtk, Panel, Row, label, run  # noqa: E402
 
-pair_new() {
-    bluetoothctl --timeout 120 scan on >/dev/null 2>&1 &
-    scan_pid=$!
-    : > "$tmp/actions"; : > "$tmp/found"
-    mkfifo "$tmp/feed"
-    feed_found > "$tmp/feed" &
-    feed_pid=$!
-    i=$("$dmenu" "Pair a device" -format i -markup-rows < "$tmp/feed")
-    kill "$feed_pid" 2>/dev/null
-    kill "$scan_pid" 2>/dev/null; scan_pid=""
-    [ -n "$i" ] || { bluetoothctl scan off >/dev/null 2>&1; return; }
-    line=$(sed -n "$((i + 1))p" "$tmp/actions")
-    action=${line%%"$TAB"*}; mac=${line#*"$TAB"}
-    if [ "$action" != pair ]; then bluetoothctl scan off >/dev/null 2>&1; pair_new; return; fi
-    name=$(awk -F'\t' -v m="$mac" '$1 == m { print $2; exit }' "$tmp/found")
-    bluetoothctl scan off >/dev/null 2>&1
-    note "Pairing with $name…"
-    path=$(dev_path "$mac")
-    if [ -n "$path" ] && gdbus call --system --timeout 90 --dest org.bluez --object-path "$path" \
-            --method org.bluez.Device1.Pair >/dev/null 2>&1; then
-        bluetoothctl trust "$mac" >/dev/null 2>&1
-        if bluetoothctl connect "$mac" >/dev/null 2>&1; then note "$name is paired and connected"
-        else note "$name is paired (not connected yet)"; fi
-    else
-        note "Pairing with $name failed. Is it still in pairing mode?"
-    fi
-}
+from gi.repository import Gio  # noqa: E402
 
-while :; do
-    start_rows; active=""
-    if bluetoothctl show 2>/dev/null | grep -q "Powered: yes"; then
-        row power off bluetooth-active-symbolic "<b>Bluetooth is on</b>  <span alpha='60%'>click to turn off</span>"
-        row pairnew - list-add-symbolic "Pair a new device…"
-        n=2
-        bluetoothctl devices Paired 2>/dev/null | while read -r _ mac name; do
-            printf '%s\t%s\n' "$mac" "$name"
-        done > "$tmp/devices"
-        while IFS="$TAB" read -r mac name; do
-            info=$(bluetoothctl info "$mac" 2>/dev/null)
-            battery=$(printf '%s\n' "$info" | sed -n 's/^\tBattery Percentage: .*(\([0-9]*\)).*/\1/p' | head -1)
-            label="$(esc "$name")"
-            [ -n "$battery" ] && battery="  <span alpha='55%'>${battery}%</span>"
-            if printf '%s\n' "$info" | grep -q "Connected: yes"; then
-                row disconnect "$mac" "$(device_icon "$info")" "<b>$label</b>  <span alpha='70%'>connected</span>$battery"
-                active="${active:+$active,}$n"
-            else
-                row connect "$mac" "$(device_icon "$info")" "$label$battery"
-            fi
-            n=$((n + 1))
-        done < "$tmp/devices"
-    else
-        row power on bluetooth-disabled-symbolic "<b>Bluetooth is off</b>  <span alpha='60%'>click to turn on</span>"
-    fi
-    row manage - preferences-system-bluetooth-symbolic "Bluetooth settings…"
+BUS = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
 
-    set --
-    [ -n "$active" ] && set -- -a "$active"
-    pick Bluetooth "$@"; status=$?
-    [ -n "$action" ] || exit 0
-    if [ "$status" -eq 10 ]; then                      # right-click on a device: forget it
-        case $action in
-            connect|disconnect)
-                name=$(awk -F'\t' -v m="$arg" '$1 == m { print $2; exit }' "$tmp/devices")
-                mac=$arg
-                start_rows
-                row forget "$mac" user-trash-symbolic "Forget $(esc "$name")"
-                row cancel - go-previous-symbolic "Cancel"
-                if pick "Forget device?" && [ "$action" = forget ]; then
-                    bluetoothctl remove "$mac" >/dev/null 2>&1 && note "$name forgotten"
-                fi ;;
-        esac
-        continue
-    fi
-    [ "$status" -eq 0 ] || exit 0
-    case $action in
-        power) [ "$arg" = on ] && rfkill unblock bluetooth 2>/dev/null; bluetoothctl power "$arg" >/dev/null; sleep 1 ;;
-        pairnew) pair_new; exit 0 ;;
-        connect) note "Connecting…"
-                 if bluetoothctl connect "$arg" >/dev/null 2>&1; then note "Connected"; else note "Could not connect"; fi; exit 0 ;;
-        disconnect) bluetoothctl disconnect "$arg" >/dev/null 2>&1 && note "Disconnected"; exit 0 ;;
-        manage) exec blueman-manager ;;
-    esac
-done
+
+def call(dest, path, iface, method, args=None, timeout=3000):
+    try:
+        return BUS.call_sync(dest, path, iface, method, args, None, Gio.DBusCallFlags.NONE, timeout, None).unpack()
+    except GLib.Error:
+        return None
+
+
+def bluez():
+    """(powered, adapter path, [device dicts])"""
+    objects = call("org.bluez", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")
+    if not objects:
+        return False, None, []
+    objects = objects[0]
+    adapter = next(((p, o["org.bluez.Adapter1"]) for p, o in objects.items() if "org.bluez.Adapter1" in o), (None, {}))
+    devices = []
+    for path, ifaces in objects.items():
+        d = ifaces.get("org.bluez.Device1")
+        if not d:
+            continue
+        icon = d.get("Icon", "")
+        icon = "audio-speakers" if icon == "audio-card" else icon or "bluetooth"
+        devices.append({"path": path, "mac": d.get("Address", ""), "name": d.get("Name") or d.get("Alias") or "",
+                        "paired": d.get("Paired", False), "connected": d.get("Connected", False),
+                        "icon": icon, "rssi": d.get("RSSI"),
+                        "battery": (ifaces.get("org.bluez.Battery1") or {}).get("Percentage")})
+    return adapter[1].get("Powered", False), adapter[0], devices
+
+
+def upower_batteries():
+    """Battery of devices only UPower knows (game controllers…), by MAC address."""
+    found = {}
+    paths = call("org.freedesktop.UPower", "/org/freedesktop/UPower", "org.freedesktop.UPower", "EnumerateDevices")
+    for path in (paths or [[]])[0]:
+        props = call("org.freedesktop.UPower", path, "org.freedesktop.DBus.Properties", "GetAll",
+                     GLib.Variant("(s)", ("org.freedesktop.UPower.Device",)))
+        if props:
+            p = props[0]
+            serial = (p.get("Serial") or "").upper()
+            if len(serial) == 17 and serial.count(":") == 5 and p.get("Percentage"):
+                found[serial] = int(p["Percentage"])
+    return found
+
+
+def btctl(*args, timeout=None):
+    p = subprocess.run(["bluetoothctl", *args], capture_output=True, text=True, timeout=timeout)
+    return p.returncode == 0 and "Failed" not in p.stdout
+
+
+class Bluetooth(Panel):
+    def __init__(self):
+        super().__init__(width=400)
+        powered, _adapter, _devs = bluez()
+        self.switch = self.header("Bluetooth", switch=powered, on_switch=self.set_power)
+        self.list = self.section(max_height=360)
+        self.pair_button = Row("list-add-symbolic", "Pair a new device", on_click=self.toggle_pairing)
+        self.box.pack_start(self.pair_button, False, False, 0)
+        self.found_title = label("NEARBY — PUT YOUR DEVICE IN PAIRING MODE", "heading", ellipsize=False)
+        self.found_title.set_no_show_all(True)
+        self.box.pack_start(self.found_title, False, False, 0)
+        self.found = self.section(max_height=240)
+        self.footer("Bluetooth settings…", ["blueman-manager"])
+        self.scan = None
+        self.busy = set()                     # MACs being connected / paired
+        self.rows = {}
+        atexit.register(self.stop_scan)        # however the panel closes
+        self.refresh()
+        GLib.timeout_add(2000, self.tick)
+
+    def tick(self):
+        self.refresh()
+        return True
+
+    def refresh(self):
+        self.later(lambda: (bluez(), upower_batteries()), self.fill)
+
+    def fill(self, data):
+        (powered, _adapter, devices), upower = data
+        if self.switch.get_active() != powered:
+            self.switch.set_state(powered)
+            self.switch.set_active(powered)
+        self.pair_button.set_sensitive(powered)
+        paired = sorted((d for d in devices if d["paired"]), key=lambda d: (not d["connected"], d["name"].lower()))
+        self.clear(self.list)
+        if not powered:
+            self.list.pack_start(label("Bluetooth is off", "empty"), False, False, 4)
+        elif not paired:
+            self.list.pack_start(label("No paired device", "empty"), False, False, 4)
+        for d in paired if powered else ():
+            battery = d["battery"] if d["battery"] is not None else upower.get(d["mac"].upper())
+            parts = ["Connecting…" if d["mac"] in self.busy else "Connected" if d["connected"] else ""]
+            if battery and d["connected"]:                       # 0 % is a device not reporting
+                parts.append(f"{battery} %")
+            row = Row(f"{d['icon']}-symbolic", d["name"] or d["mac"], " · ".join(p for p in parts if p),
+                      on_click=lambda d=d: self.toggle_connection(d),
+                      on_right_click=lambda e, d=d: self.forget_menu(e, d))
+            row.set(active=d["connected"], busy=d["mac"] in self.busy)
+            row.set_tooltip_text("Click: " + ("disconnect" if d["connected"] else "connect") + " · right-click: forget")
+            self.list.pack_start(row, False, False, 0)
+        self.list.show_all()
+        if self.scan:
+            self.clear(self.found)
+            nearby = [d for d in devices if not d["paired"] and d["name"] and d["rssi"] is not None]
+            if not nearby:
+                self.found.pack_start(label("Searching…", "empty"), False, False, 4)
+            for d in sorted(nearby, key=lambda d: -(d["rssi"] or -999)):
+                row = Row(f"{d['icon']}-symbolic", d["name"], "Pairing…" if d["mac"] in self.busy else "",
+                          on_click=lambda d=d: self.pair(d))
+                row.set(busy=d["mac"] in self.busy)
+                self.found.pack_start(row, False, False, 0)
+            self.found.show_all()
+
+    # --- actions ---
+    def set_power(self, state):
+        def go():
+            if state:
+                subprocess.run(["rfkill", "unblock", "bluetooth"], capture_output=True)
+            return btctl("power", "on" if state else "off")
+        self.later(go, lambda _r: self.refresh())
+
+    def toggle_connection(self, d):
+        if d["mac"] in self.busy:
+            return
+        self.busy.add(d["mac"])
+        self.refresh()
+        action = "disconnect" if d["connected"] else "connect"
+
+        def done(ok):
+            self.busy.discard(d["mac"])
+            if not ok:
+                self.note("Bluetooth", f"Could not {action} {d['name']}", "bluetooth")
+            self.refresh()
+        self.later(lambda: btctl(action, d["mac"], timeout=30), done)
+
+    def forget_menu(self, event, d):
+        menu = Gtk.Menu()
+        item = Gtk.MenuItem(label=f"Forget {d['name']}")
+        item.connect("activate", lambda *_: self.later(lambda: btctl("remove", d["mac"]), lambda _r: self.refresh()))
+        menu.append(item)
+        menu.show_all()
+        menu.attach_to_widget(self, None)
+        menu.popup_at_pointer(event)
+
+    def toggle_pairing(self):
+        if self.scan:
+            self.stop_scan()
+            self.found_title.hide()
+            self.clear(self.found)
+            return
+        self.scan = subprocess.Popen(["bluetoothctl", "--timeout", "300", "scan", "on"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.found_title.show()
+        self.refresh()
+
+    def stop_scan(self):
+        if self.scan:
+            self.scan.kill()
+            self.scan = None
+            subprocess.Popen(["bluetoothctl", "scan", "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def pair(self, d):
+        if d["mac"] in self.busy:
+            return
+        self.busy.add(d["mac"])
+        self.refresh()
+
+        def go():
+            ok = call("org.bluez", d["path"], "org.bluez.Device1", "Pair", timeout=90000) is not None
+            if ok:
+                btctl("trust", d["mac"])
+                return "connected" if btctl("connect", d["mac"], timeout=30) else "paired"
+            return None
+
+        def done(result):
+            self.busy.discard(d["mac"])
+            if result == "connected":
+                self.note("Bluetooth", f"{d['name']} is paired and connected", "bluetooth")
+            elif result == "paired":
+                self.note("Bluetooth", f"{d['name']} is paired (not connected yet)", "bluetooth")
+            else:
+                self.note("Bluetooth", f"Pairing with {d['name']} failed. Is it still in pairing mode?", "bluetooth")
+            self.refresh()
+        self.later(go, done)
+
+    def quit(self, *_):
+        self.stop_scan()
+        super().quit()
+
+
+if __name__ == "__main__":
+    run("bluetooth", Bluetooth)

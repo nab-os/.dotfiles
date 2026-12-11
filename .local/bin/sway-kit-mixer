@@ -7,22 +7,23 @@ A panel under the bar, top right, like GNOME's quick settings:
            another output (only that app)
   Input    the microphone in use, and the apps recording from it
 Live: follows PipeWire as apps start and stop. Scroll on a slider changes it by 5 %.
-Esc or a click outside closes it; running it again (clicking the icon) too.
+Esc or a click outside closes it; running it again (clicking the icon) too. Uses the shared
+panel look (~/.local/share/sway-kit/lib/sway_kit_panel.py).
 "Sound settings…" at the bottom opens pavucontrol for everything else.
 """
 import json
 import os
-import signal
 import subprocess
+import sys
 import threading
 import time
 
-import gi
+sys.path.insert(0, os.path.expanduser("~/.local/share/sway-kit/lib"))
+import sway_kit_panel as kit  # noqa: E402
+from sway_kit_panel import Gdk, GLib, Gtk  # noqa: E402
 
-gi.require_version("Gtk", "3.0")
-gi.require_version("Gdk", "3.0")
-gi.require_version("GtkLayerShell", "0.1")
-from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell  # noqa: E402
+import gi  # noqa: E402
+from gi.repository import Gio  # noqa: E402
 
 try:
     gi.require_version("GioUnix", "2.0")
@@ -31,37 +32,7 @@ try:
 except (ImportError, ValueError):
     DesktopAppInfo = Gio.DesktopAppInfo
 
-PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "sway-kit-mixer.pid")
-WIDTH = 420
 MAX = 150                   # % (above 100 amplifies, like GNOME's "over-amplification")
-
-CSS = b"""
-window.sway-kit-mixer { background: transparent; }
-.mixer {
-    background: alpha(#1e1e2e, 0.97); border: 1px solid #313244; border-radius: 16px;
-    padding: 14px 16px; box-shadow: 0 6px 18px alpha(#11111b, 0.6);
-}
-.mixer label { color: #cdd6f4; }
-.mixer .heading { color: #a6adc8; font-weight: bold; font-size: 12px; margin-top: 6px; }
-.mixer .sub { color: #7f849c; font-size: 11px; }
-.mixer .pct { color: #a6adc8; font-size: 12px; min-width: 38px; }
-.mixer button {
-    background: none; border: none; box-shadow: none; border-radius: 10px; padding: 4px; min-height: 0;
-    color: #cdd6f4;
-}
-.mixer button:hover { background: #313244; }
-.mixer button.muted { color: #f38ba8; }
-.mixer button.settings { padding: 6px 10px; margin-top: 4px; }
-.mixer scale trough { background: #45475a; border-radius: 6px; min-height: 6px; border: none; }
-.mixer scale highlight { background: #cba6f7; border-radius: 6px; border: none; }
-.mixer scale.muted highlight { background: #6c7086; }
-.mixer scale mark indicator { color: #7f849c; min-height: 4px; min-width: 1px; }
-.mixer scale slider { background: #cdd6f4; border: none; min-width: 14px; min-height: 14px; margin: -5px; box-shadow: none; }
-.mixer .empty { color: #6c7086; font-size: 12px; }
-.mixer separator { background: #313244; margin: 6px 0; }
-menu, .menu { background: #1e1e2e; color: #cdd6f4; border: 1px solid #313244; }
-menuitem:hover { background: #313244; }
-"""
 
 
 def pactl_json(*what):
@@ -146,6 +117,7 @@ class Row:
         self.sub.get_style_context().add_class("sub")
         self.sub.set_ellipsize(3)
         self.sub.set_max_width_chars(22)
+        self.sub.set_no_show_all(True)
         top.pack_start(self.sub, False, False, 0)
         if extra:
             top.pack_start(extra, False, False, 0)
@@ -217,33 +189,11 @@ class Row:
         return True
 
 
-class Mixer(Gtk.Window):
-    def __init__(self, monitor):
-        super().__init__()
-        self.get_style_context().add_class("sway-kit-mixer")
-        GtkLayerShell.init_for_window(self)
-        GtkLayerShell.set_namespace(self, "sway-kit-mixer")
-        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.ON_DEMAND)
-        if monitor:
-            GtkLayerShell.set_monitor(self, monitor)
-        # the whole screen, transparent: a click outside the panel closes it (like GNOME)
-        for edge in (GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT, GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM):
-            GtkLayerShell.set_anchor(self, edge, True)
-        GtkLayerShell.set_exclusive_zone(self, 0)        # stay below the bar, which keeps its space
-        visual = self.get_screen().get_rgba_visual()
-        if visual:
-            self.set_visual(visual)
-        self.set_app_paintable(True)
-
-        self.panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.panel.get_style_context().add_class("mixer")
-        self.panel.set_size_request(WIDTH, -1)
-        self.panel.set_halign(Gtk.Align.END)
-        self.panel.set_valign(Gtk.Align.START)
-        self.panel.set_margin_top(6)
-        self.panel.set_margin_end(10)
-        self.add(self.panel)
+class Mixer(kit.Panel):
+    def __init__(self):
+        super().__init__(width=420)
+        self.panel = self.box
+        self.pending = False
 
         self.sections = {}
         for key, heading in (("out", "Output"), ("apps", "Apps"), ("in", "Input"), ("rec", None)):
@@ -256,21 +206,11 @@ class Mixer(Gtk.Window):
             self.sections[key] = (box, {})
         self.no_apps = Gtk.Label(label="No app is playing sound", xalign=0)
         self.no_apps.get_style_context().add_class("empty")
+        self.no_apps.set_no_show_all(True)
         self.sections["apps"][0].pack_start(self.no_apps, False, False, 0)
 
-        self.panel.pack_start(Gtk.Separator(), False, False, 0)
-        settings = Gtk.Button(label="Sound settings…")
-        settings.get_style_context().add_class("settings")
-        settings.get_child().set_xalign(0)
-        settings.connect("clicked", lambda *_: (subprocess.Popen(["pavucontrol"]), self.quit()))
-        self.panel.pack_start(settings, False, False, 0)
-
-        self.connect("button-press-event", self.outside)
-        self.connect("key-press-event", lambda _w, e: self.quit() if e.keyval == Gdk.KEY_Escape else False)
+        self.footer("Sound settings…", ["pavucontrol"])
         self.refresh()
-        self.show_all()
-        self.refresh()                       # hide/show parts after show_all
-        self.pending = False
         threading.Thread(target=self.listen, daemon=True).start()
 
     # --- data -> rows ---
@@ -354,9 +294,9 @@ class Mixer(Gtk.Window):
         for s in self.sinks:
             item = Gtk.MenuItem(label=("● " if s["name"] == current and stream is None else "    ") + s["description"])
             if stream is None:
-                item.connect("activate", lambda _i, n=s["name"]: (pactl("set-default-sink", n), self.later()))
+                item.connect("activate", lambda _i, n=s["name"]: (pactl("set-default-sink", n), self.soon()))
             else:
-                item.connect("activate", lambda _i, n=s["name"], i=stream: (pactl("move-sink-input", str(i), n), self.later()))
+                item.connect("activate", lambda _i, n=s["name"], i=stream: (pactl("move-sink-input", str(i), n), self.soon()))
             menu.append(item)
         if stream is None and not self.sinks[1:]:
             return
@@ -365,7 +305,7 @@ class Mixer(Gtk.Window):
         menu.popup_at_widget(button, Gdk.Gravity.SOUTH_EAST, Gdk.Gravity.NORTH_EAST, None)
 
     # --- live updates ---
-    def later(self):
+    def soon(self):
         if not self.pending:
             self.pending = True
             GLib.timeout_add(120, self.refresh)
@@ -374,57 +314,10 @@ class Mixer(Gtk.Window):
         proc = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, text=True)
         for line in proc.stdout:
             if any(k in line for k in ("sink", "source", "server")):
-                GLib.idle_add(self.later)
+                GLib.idle_add(self.soon)
 
     # --- closing ---
-    def outside(self, _w, event):
-        alloc = self.panel.get_allocation()
-        if not (alloc.x <= event.x <= alloc.x + alloc.width and alloc.y <= event.y <= alloc.y + alloc.height):
-            self.quit()
-            return True
-        return False
-
-    def quit(self, *_):
-        Gtk.main_quit()
-
-
-def focused_monitor():
-    out = subprocess.run(["swaymsg", "-r", "-t", "get_outputs"], capture_output=True, text=True).stdout
-    try:
-        focused = next((o for o in json.loads(out) if o.get("focused")), None)
-    except ValueError:
-        focused = None
-    display = Gdk.Display.get_default()
-    if focused:
-        for i in range(display.get_n_monitors()):
-            g = display.get_monitor(i).get_geometry()
-            if (g.x, g.y) == (focused["rect"]["x"], focused["rect"]["y"]):
-                return display.get_monitor(i)
-    return None
-
-
-def main():
-    try:                                      # clicking the icon again closes it
-        os.kill(int(open(PIDFILE).read()), signal.SIGTERM)
-        return
-    except (OSError, ValueError):
-        pass
-    with open(PIDFILE, "w") as f:
-        f.write(str(os.getpid()))
-    try:
-        provider = Gtk.CssProvider()
-        provider.load_from_data(CSS)
-        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
-                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        signal.signal(signal.SIGTERM, lambda *_: Gtk.main_quit())
-        Mixer(focused_monitor())
-        Gtk.main()
-    finally:
-        try:
-            os.remove(PIDFILE)
-        except OSError:
-            pass
 
 
 if __name__ == "__main__":
-    main()
+    kit.run("mixer", Mixer)

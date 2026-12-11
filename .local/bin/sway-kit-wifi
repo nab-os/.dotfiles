@@ -1,100 +1,226 @@
-#!/bin/sh
-# Wi-Fi panel (click the Wi-Fi icon in the bar): on/off, networks by signal, connect,
-# password prompt for new networks, rescan, disconnect, settings.
-# New passwords are saved by NetworkManager for the system (no tray agent needed).
-dmenu=${SWAY_KIT_DMENU:-$HOME/.local/bin/sway-kit-dmenu}
-theme=$HOME/.config/rofi/sway-kit.rasi
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-note() { notify-send -i network-wireless "Wi-Fi" "$1" 2>/dev/null || true; }
-esc() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
-row() { # row ACTION ARG ICON TEXT  -> menu line + matching action line
-    printf '%s\0icon\037%s\n' "$4" "$3" >> "$tmp/rows"
-    printf '%s\t%s\n' "$1" "$2" >> "$tmp/actions"
-}
-signal_icon() {
-    if [ "$1" -ge 75 ]; then echo network-wireless-signal-excellent-symbolic
-    elif [ "$1" -ge 50 ]; then echo network-wireless-signal-good-symbolic
-    elif [ "$1" -ge 25 ]; then echo network-wireless-signal-ok-symbolic
-    else echo network-wireless-signal-weak-symbolic; fi
-}
+#!/usr/bin/python3 -I
+"""Network panel (click the network icon in the bar):  sway-kit-wifi
 
-while :; do
-    : > "$tmp/rows"; : > "$tmp/actions"; active=""
-    if [ "$(nmcli radio wifi)" = enabled ]; then
-        row toggle off network-wireless-symbolic "<b>Wi-Fi is on</b>  <span alpha='60%'>click to turn off</span>"
-        nmcli -t -f NAME con show | sed 's/\\:/:/g' > "$tmp/saved"
-        # IN-USE:SIGNAL:SECURITY:SSID (colons inside the SSID are escaped as \:)
-        nmcli -t -f IN-USE,SIGNAL,SECURITY,SSID dev wifi list 2>/dev/null \
-            | sed -E 's/^([^:]*):([^:]*):((\\:|[^:])*):(.*)$/\1\t\2\t\3\t\5/; s/\\:/:/g' \
-            | awk -F'\t' '$4 != "" { k = $4; if (!(k in sig) || $2 > sig[k] || $1 == "*") { sig[k] = $2; use[k] = ($1 == "*" || use[k]); sec[k] = $3 } }
-                           END { for (k in sig) printf "%s\t%s\t%s\t%s\n", (use[k] ? 1 : 0), sig[k], sec[k], k }' \
-            | sort -t "$(printf '\t')" -k1,1nr -k2,2nr > "$tmp/nets"
-        # Actions first so they are visible without scrolling
-        if awk -F'\t' '$1 == 1 { found = 1 } END { exit !found }' "$tmp/nets"; then
-            row disconnect - network-wireless-disconnected-symbolic "Disconnect"
-        fi
-        row settings - preferences-system-network-symbolic "Network settings…"
-        n=$(wc -l < "$tmp/actions")
-        while IFS="$(printf '\t')" read -r inuse sig sec ssid; do
-            label="$(esc "$ssid")"
-            extra=""
-            [ -n "$sec" ] && [ "$sec" != "--" ] && extra="  <span alpha='55%'>secured</span>"
-            grep -qxF "$ssid" "$tmp/saved" && extra="$extra  <span alpha='55%'>saved</span>"
-            if [ "$inuse" = 1 ]; then label="<b>$label</b>  <span alpha='70%'>connected</span>"; active=$n; fi
-            row connect "$ssid" "$(signal_icon "$sig")" "$label$extra"
-            n=$((n + 1))
-        done < "$tmp/nets"
-        row rescan - view-refresh-symbolic "Scan again"
-    else
-        row toggle on network-wireless-disabled-symbolic "<b>Wi-Fi is off</b>  <span alpha='60%'>click to turn on</span>"
-        row settings - preferences-system-network-symbolic "Network settings…"
-    fi
+Wi-Fi on/off switch, the wired connection's state, Wi-Fi networks by signal (bold: connected).
+Click a network to connect: saved ones at once, new secured ones ask for the password right in
+the panel (Enter connects). The connected one has a disconnect button. Rescan button in the
+header; the list refreshes by itself. Enterprise (802.1X) and WEP networks open the settings.
+New passwords are saved by NetworkManager for the system (no tray agent needed), and never
+go on a command line.
+"""
+import os
+import re
+import subprocess
+import sys
 
-    set -- -format i -markup-rows
-    [ -n "$active" ] && set -- "$@" -a "$active"
-    i=$("$dmenu" Wi-Fi "$@" < "$tmp/rows") || exit 0
-    [ -n "$i" ] || exit 0
-    line=$(sed -n "$((i + 1))p" "$tmp/actions")
-    action=${line%%	*}; arg=${line#*	}
-    case $action in
-        toggle) nmcli radio wifi "$arg"; sleep 1 ;;
-        rescan) nmcli dev wifi rescan 2>/dev/null; sleep 3 ;;
-        disconnect) dev=$(nmcli -t -f DEVICE,TYPE dev | awk -F: '$2 == "wifi" { print $1; exit }')
-                    nmcli dev disconnect "$dev" >/dev/null && note "Disconnected"; exit 0 ;;
-        settings) exec nm-connection-editor ;;
-        connect)
-            if grep -qxF "$arg" "$tmp/saved"; then
-                out=$(nmcli con up id "$arg" 2>&1)
-            elif sec=$(awk -F'\t' -v s="$arg" '$4 == s { print $3; exit }' "$tmp/nets"); [ -z "$sec" ] || [ "$sec" = "--" ]; then
-                out=$(nmcli dev wifi connect "$arg" 2>&1)          # open network: no password
-            else
-                case $sec in
-                    *802.1X*) note "$arg is an enterprise network: set it up in Network settings"
-                              exec nm-connection-editor ;;
-                    *WEP*)    note "$arg uses old WEP security: set it up in Network settings"
-                              exec nm-connection-editor ;;
-                esac
-                key=wpa-psk                                         # WPA/WPA2 (and WPA2/WPA3 mixed)
-                case $sec in *WPA3*) case $sec in *WPA1*|*WPA2*) ;; *) key=sae ;; esac ;; esac
-                # Small card with just the password field (no list, its own placeholder)
-                pw=$(printf '' | rofi -dmenu -password -p "$arg" -theme "$theme" -l 0 \
-                    -theme-str 'entry { placeholder: "Password"; } listview { enabled: false; } window { padding: 42% 34% 49% 34%; }') || exit 0
-                [ -n "$pw" ] || exit 0
-                # The password never goes on a command line (visible in the process list): the
-                # profile is created without it, and nmcli reads it from stdin while activating.
-                # NetworkManager then stores it system-wide, like the other saved networks.
-                if nmcli con add type wifi con-name "$arg" ssid "$arg" wifi-sec.key-mgmt "$key" >/dev/null 2>&1; then
-                    out=$(printf '802-11-wireless-security.psk:%s\n' "$pw" | nmcli con up id "$arg" passwd-file /dev/stdin 2>&1)
-                    ok=$?
-                    [ $ok -eq 0 ] || nmcli con delete id "$arg" >/dev/null 2>&1   # no half-saved profile
-                    unset pw
-                    ( exit $ok )
-                else
-                    unset pw
-                    out="could not create the connection"; false
-                fi
-            fi
-            if [ $? -eq 0 ]; then note "Connected to $arg"; else note "Could not connect to $arg: $(echo "$out" | tail -1)"; fi
-            exit 0 ;;
-    esac
-done
+sys.path.insert(0, os.path.expanduser("~/.local/share/sway-kit/lib"))
+from sway_kit_panel import GLib, Gtk, Panel, Row, label, run  # noqa: E402
+
+
+def nmcli(*args, stdin=None):
+    p = subprocess.run(["nmcli", *args], capture_output=True, text=True, input=stdin)
+    return p.returncode, (p.stdout + p.stderr).strip()
+
+
+def fields(line):
+    """nmcli -t line -> fields (colons inside values are escaped as \\:)."""
+    return [f.replace("\\:", ":").replace("\\\\", "\\") for f in re.split(r"(?<!\\):", line)]
+
+
+def signal_icon(sig):
+    level = "excellent" if sig >= 75 else "good" if sig >= 50 else "ok" if sig >= 25 else "weak"
+    return f"network-wireless-signal-{level}-symbolic"
+
+
+def networks():
+    """[(ssid, signal, security, in_use)] strongest first, connected on top, one per SSID."""
+    _, out = nmcli("-t", "-f", "IN-USE,SIGNAL,SECURITY,SSID", "dev", "wifi", "list", "--rescan", "no")
+    best = {}
+    for line in out.splitlines():
+        f = fields(line)
+        if len(f) < 4 or not f[3]:
+            continue
+        in_use, sig, sec, ssid = f[0] == "*", int(f[1] or 0), f[2], ":".join(f[3:])
+        old = best.get(ssid)
+        if not old or sig > old[1] or in_use:
+            best[ssid] = (ssid, max(sig, old[1] if old else 0), sec, in_use or bool(old and old[3]))
+    return sorted(best.values(), key=lambda n: (not n[3], -n[1]))
+
+
+def saved():
+    _, out = nmcli("-t", "-f", "NAME,TYPE", "con", "show")
+    return {":".join(f[:-1]) for f in map(fields, out.splitlines()) if f[-1] == "802-11-wireless"}
+
+
+def wired():
+    _, out = nmcli("-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev")
+    return [f for f in map(fields, out.splitlines()) if len(f) >= 4 and f[1] == "ethernet"]
+
+
+class Wifi(Panel):
+    def __init__(self):
+        super().__init__(width=400)
+        on = nmcli("radio", "wifi")[1] == "enabled"
+        self.rescan_button = self.icon_button("view-refresh-symbolic", "Scan again", self.rescan)
+        self.switch = self.header("Network", switch=on, on_switch=self.set_radio, end=(self.rescan_button,))
+        self.wired_box = self.section()
+        self.title = label("WI-FI", "heading", ellipsize=False)
+        self.box.pack_start(self.title, False, False, 0)
+        self.list = self.section(max_height=420)
+        self.footer("Network settings…", ["nm-connection-editor"])
+        self.password_open = None             # ssid whose password field is shown
+        self.busy = False
+        self.refresh()
+        if on:
+            self.later(lambda: nmcli("dev", "wifi", "rescan"), lambda _r: GLib.timeout_add(2500, self.refresh_once))
+        GLib.timeout_add_seconds(5, self.tick)
+
+    # --- data ---
+    def refresh_once(self):
+        self.refresh()
+        return False
+
+    def tick(self):
+        if not self.busy and self.password_open is None:
+            self.refresh()
+        return True
+
+    def refresh(self):
+        self.later(lambda: (nmcli("radio", "wifi")[1] == "enabled", wired(), networks(), saved()), self.fill)
+
+    def fill(self, data):
+        on, wires, nets, known = data
+        if self.busy or self.password_open is not None:
+            return
+        if self.switch.get_active() != on:
+            self.switch.set_state(on)
+            self.switch.set_active(on)
+        self.clear(self.wired_box)
+        # connected wired links; else one "not connected" row if a cable could be plugged in
+        up = [w for w in wires if w[2].startswith("connected")]
+        shown = up or [w for w in wires if w[2] == "disconnected"][:1]
+        for dev, _type, state, conn in shown:
+            connected = state.startswith("connected")
+            row = Row("network-wired-symbolic", "Wired", f"Connected · {conn}" if connected else "Cable unplugged")
+            row.set(active=connected)
+            self.wired_box.pack_start(row, False, False, 0)
+        self.wired_box.show_all()
+        self.clear(self.list)
+        self.title.set_visible(True)
+        self.rescan_button.set_sensitive(on)
+        if not on:
+            self.list.pack_start(label("Wi-Fi is off", "empty"), False, False, 4)
+        elif not nets:
+            self.list.pack_start(label("No networks found", "empty"), False, False, 4)
+        for ssid, sig, sec, in_use in nets[:14]:
+            secured = bool(sec) and sec != "--"
+            sub = "Connected" if in_use else "Saved" if ssid in known else ""
+            end = []
+            if secured:
+                end.append(Gtk.Image.new_from_icon_name("system-lock-screen-symbolic", Gtk.IconSize.MENU))
+            if in_use:
+                end.append(self.icon_button("network-wireless-disconnected-symbolic", "Disconnect", self.disconnect))
+            row = Row(signal_icon(sig), ssid, sub, end=end)
+            row.set(active=in_use)
+            if not in_use:
+                row.connect("clicked", lambda r, n=(ssid, sec, ssid in known): self.clicked(r, *n))
+            self.list.pack_start(row, False, False, 0)
+        self.list.show_all()
+
+    # --- actions ---
+    def set_radio(self, state):
+        self.later(lambda: nmcli("radio", "wifi", "on" if state else "off"),
+                   lambda _r: GLib.timeout_add(1500, self.refresh_once))
+
+    def rescan(self):
+        self.rescan_button.set_sensitive(False)
+        self.later(lambda: nmcli("dev", "wifi", "rescan"), lambda _r: GLib.timeout_add(2500, self.refresh_once))
+
+    def disconnect(self):
+        def go():
+            for dev, typ, *_ in map(fields, nmcli("-t", "-f", "DEVICE,TYPE", "dev")[1].splitlines()):
+                if typ == "wifi":
+                    return nmcli("dev", "disconnect", dev)
+            return 1, "no Wi-Fi device"
+        self.later(go, lambda _r: self.refresh())
+
+    def clicked(self, row, ssid, sec, known):
+        if self.busy:
+            return
+        if known:
+            self.connect_to(row, ssid, lambda: nmcli("con", "up", "id", ssid))
+        elif not sec or sec == "--":
+            self.connect_to(row, ssid, lambda: nmcli("dev", "wifi", "connect", ssid))
+        elif "802.1X" in sec or "WEP" in sec:
+            self.note("Wi-Fi", f"{ssid} needs its own setup: opening Network settings", "network-wireless")
+            subprocess.Popen(["nm-connection-editor"], start_new_session=True)
+            self.quit()
+        else:
+            self.ask_password(row, ssid, sec)
+
+    def ask_password(self, row, ssid, sec):
+        if self.password_open == ssid:
+            return
+        self.password_open = ssid
+        box = Gtk.Box(spacing=6, margin_start=38, margin_end=4, margin_bottom=4)
+        entry = Gtk.Entry(visibility=False, placeholder_text="Password", hexpand=True)
+        entry.set_input_purpose(Gtk.InputPurpose.PASSWORD)
+        button = Gtk.Button(label="Connect")
+        button.get_style_context().add_class("pill")
+        cancel = self.icon_button("window-close-symbolic", "Cancel", lambda: self.close_password(box))
+        box.pack_start(entry, True, True, 0)
+        box.pack_start(button, False, False, 0)
+        box.pack_start(cancel, False, False, 0)
+        children = self.list.get_children()
+        self.list.pack_start(box, False, False, 0)
+        self.list.reorder_child(box, children.index(row) + 1)
+        box.show_all()
+        entry.grab_focus()
+        # WPA/WPA2 (and WPA2/WPA3 mixed) use a pre-shared key; WPA3 only uses SAE
+        key = "sae" if "WPA3" in sec and "WPA2" not in sec and "WPA1" not in sec else "wpa-psk"
+
+        def submit(*_):
+            password = entry.get_text()
+            if not password:
+                return
+            entry.set_text("")
+            self.close_password(box)
+            self.connect_to(row, ssid, lambda: self.new_secured(ssid, key, password))
+        entry.connect("activate", submit)
+        button.connect("clicked", submit)
+
+    def close_password(self, box):
+        box.destroy()
+        self.password_open = None
+
+    @staticmethod
+    def new_secured(ssid, key, password):
+        # The profile is created without the password; nmcli reads it from stdin while connecting,
+        # then NetworkManager stores it system-wide like the other saved networks.
+        code, out = nmcli("con", "add", "type", "wifi", "con-name", ssid, "ssid", ssid, "wifi-sec.key-mgmt", key)
+        if code:
+            return code, "could not create the connection"
+        code, out = nmcli("con", "up", "id", ssid, "passwd-file", "/dev/stdin",
+                          stdin=f"802-11-wireless-security.psk:{password}\n")
+        if code:
+            nmcli("con", "delete", "id", ssid)          # no half-saved profile
+        return code, out
+
+    def connect_to(self, row, ssid, action):
+        self.busy = True
+        row.set(sub="Connecting…", busy=True)
+
+        def done(result):
+            code, out = result
+            self.busy = False
+            row.set(busy=False)
+            if code == 0:
+                self.note("Wi-Fi", f"Connected to {ssid}", "network-wireless")
+            else:
+                self.note("Wi-Fi", f"Could not connect to {ssid}: {out.splitlines()[-1] if out else ''}", "network-wireless")
+            self.refresh()
+        self.later(action, done)
+
+
+if __name__ == "__main__":
+    run("wifi", Wifi)
