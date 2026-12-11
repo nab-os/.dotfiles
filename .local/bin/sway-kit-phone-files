@@ -1,0 +1,60 @@
+#!/usr/bin/python3 -I
+"""A notification for each file your phone sends with KDE Connect, with Open / Show in folder.
+
+Watches ~/Downloads/KDE Connect (the folder KDE Connect saves into, set per device in
+~/.config/kdeconnect/<device>/kdeconnect_share/config); files still arriving (.part) are
+ignored. Started by the sway config.
+"""
+import os
+import subprocess
+import threading
+
+import gi
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+FOLDER = os.path.join(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD)
+                      or os.path.expanduser("~/Downloads"), "KDE Connect")
+seen = set()
+
+
+def announce(path):
+    if path in seen or path.endswith(".part") or os.path.basename(path).startswith("."):
+        return
+    if not os.path.isfile(path):
+        return
+    seen.add(path)
+
+    def ask():
+        name = os.path.basename(path)
+        p = subprocess.run(["notify-send", "-a", "KDE Connect", "-i", "kdeconnect", "--wait",
+                            "-A", "open=Open", "-A", "folder=Show in folder",
+                            "File received from your phone", name], capture_output=True, text=True)
+        choice = p.stdout.strip()
+        if choice == "open":
+            subprocess.Popen(["xdg-open", path])
+        elif choice == "folder":
+            subprocess.Popen(["nautilus", "--select", path])
+    threading.Thread(target=ask, daemon=True).start()
+
+
+def changed(_monitor, file, other, event):
+    if event == Gio.FileMonitorEvent.CHANGES_DONE_HINT and file:
+        announce(file.get_path())
+    elif event in (Gio.FileMonitorEvent.MOVED_IN, Gio.FileMonitorEvent.RENAMED):
+        target = other if event == Gio.FileMonitorEvent.RENAMED else file
+        if target:
+            announce(target.get_path())
+
+
+def main():
+    os.makedirs(FOLDER, exist_ok=True)
+    seen.update(os.path.join(FOLDER, f) for f in os.listdir(FOLDER))   # not what was already there
+    monitor = Gio.File.new_for_path(FOLDER).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+    monitor.connect("changed", changed)
+    GLib.MainLoop().run()
+
+
+if __name__ == "__main__":
+    main()
