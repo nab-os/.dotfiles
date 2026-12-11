@@ -1,0 +1,421 @@
+#!/usr/bin/python3 -I
+"""Window overview, like GNOME's Activities:  sway-kit-overview [watch]
+
+Super+Tab: every open window as a thumbnail, in workspace order, on the focused screen.
+  click / Enter   go to that window          middle-click   close it
+  type            filter by title or app     Esc, Super+Tab, click outside   close the overview
+
+Sway 1.11 can only capture whole screens, so windows on hidden workspaces can't be pictured live:
+"watch" (started with sway) keeps a picture of each window from the last time it was on screen,
+refreshed whenever focus or a title changes (never while a window is fullscreen, so games don't
+stutter). Windows on screen are captured afresh when the overview opens.
+"""
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell  # noqa: E402
+
+try:
+    gi.require_version("GioUnix", "2.0")
+    from gi.repository import GioUnix  # noqa: E402
+    DesktopAppInfo = GioUnix.DesktopAppInfo
+except (ImportError, ValueError):
+    DesktopAppInfo = Gio.DesktopAppInfo
+
+RUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+CACHE = os.path.join(RUN, "sway-kit-overview")
+PIDFILE = os.path.join(RUN, "sway-kit-overview.pid")
+GRAB_SCALE = 0.5            # screens are grabbed at half size, then cropped per window
+STORE_W = 640               # stored thumbnails are at most this wide
+THUMB_W, THUMB_H = 320, 200
+HIDDEN = {"at.yrlf.wl_mirror"}
+
+CSS = b"""
+window.sway-kit-overview { background: alpha(#11111b, 0.94); }
+.overview { padding: 48px 64px; }
+.overview entry {
+    background: #313244; color: #cdd6f4; border: 1px solid #45475a; border-radius: 12px;
+    padding: 6px 14px; min-width: 360px; font-size: 15px; box-shadow: none;
+}
+.overview entry:focus { border-color: #cba6f7; }
+.overview flowbox { background: transparent; }
+.overview flowboxchild { padding: 0; border-radius: 14px; outline: none; }
+.card { background: #1e1e2e; border: 2px solid #313244; border-radius: 14px; padding: 8px; }
+.overview flowboxchild:hover .card { border-color: #585b70; background: #313244; }
+.overview flowboxchild:selected .card, .overview flowboxchild:focus .card { border-color: #cba6f7; }
+.overview flowboxchild:selected { background: transparent; }
+.card .title { color: #cdd6f4; font-size: 13px; }
+.card .focused { color: #cba6f7; }
+.card .ws { color: #6c7086; font-size: 12px; }
+.empty { color: #6c7086; font-size: 15px; }
+"""
+
+
+def sway_json(*args):
+    out = subprocess.run(["swaymsg", "-r", *args], capture_output=True, text=True).stdout
+    try:
+        return json.loads(out)
+    except ValueError:
+        return None
+
+
+def windows(tree):
+    """Every window: dict with id, app ids, title, workspace, output, rect, visible, focused…"""
+    found = []
+
+    def walk(node, output, ws):
+        if node.get("type") == "output":
+            output = node
+        elif node.get("type") == "workspace":
+            ws = node
+        if node.get("pid") is not None and node.get("type") in ("con", "floating_con"):
+            props = node.get("window_properties") or {}
+            app_id = node.get("app_id") or ""
+            if app_id not in HIDDEN and ws is not None and not ws["name"].startswith("__"):
+                found.append({"id": node["id"], "app_id": app_id, "cls": props.get("class") or "",
+                              "title": node.get("name") or "", "focused": bool(node.get("focused")),
+                              "visible": bool(node.get("visible")), "rect": node["rect"],
+                              "fullscreen": node.get("fullscreen_mode", 0) == 1,
+                              "ws": ws["name"], "ws_num": ws.get("num", -1), "output": output})
+        for child in node.get("nodes", []) + node.get("floating_nodes", []):
+            walk(child, output, ws)
+
+    walk(tree, None, None)
+    return found
+
+
+def capture(wins):
+    """Grabs every screen showing windows and stores one picture per visible window."""
+    os.makedirs(CACHE, exist_ok=True)
+    by_output = {}
+    for w in wins:
+        if w["visible"]:
+            by_output.setdefault(w["output"]["name"], (w["output"], []))[1].append(w)
+    for name, (output, shown) in by_output.items():
+        with tempfile.NamedTemporaryFile(suffix=".ppm", dir=CACHE) as tmp:
+            if subprocess.run(["grim", "-o", name, "-s", str(GRAB_SCALE), "-t", "ppm", tmp.name],
+                              capture_output=True).returncode != 0:
+                continue
+            try:
+                shot = GdkPixbuf.Pixbuf.new_from_file(tmp.name)
+            except GLib.Error:
+                continue
+        sw, sh = shot.get_width(), shot.get_height()
+        ox, oy = output["rect"]["x"], output["rect"]["y"]
+        for w in shown:
+            r = w["rect"]
+            x = max(0, int((r["x"] - ox) * GRAB_SCALE))
+            y = max(0, int((r["y"] - oy) * GRAB_SCALE))
+            cw = min(sw - x, int(r["width"] * GRAB_SCALE))
+            ch = min(sh - y, int(r["height"] * GRAB_SCALE))
+            if cw < 8 or ch < 8:
+                continue
+            pic = shot.new_subpixbuf(x, y, cw, ch)
+            if cw > STORE_W:
+                pic = pic.scale_simple(STORE_W, max(1, ch * STORE_W // cw), GdkPixbuf.InterpType.BILINEAR)
+            path = os.path.join(CACHE, f"{w['id']}.png")
+            pic.savev(path + ".tmp", "png", ["compression"], ["1"])
+            os.replace(path + ".tmp", path)
+
+
+def prune(wins):
+    alive = {f"{w['id']}.png" for w in wins}
+    for name in os.listdir(CACHE) if os.path.isdir(CACHE) else ():
+        if name.endswith(".png") and name not in alive:
+            try:
+                os.remove(os.path.join(CACHE, name))
+            except OSError:
+                pass
+
+
+def overview_open():
+    try:
+        os.kill(int(open(PIDFILE).read()), 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def watch():
+    """Refreshes window pictures as you work (half a second after things settle)."""
+    import fcntl
+    lock = open(os.path.join(RUN, "sway-kit-overview.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return                                     # already watching
+    timer = [None]
+
+    def refresh():
+        tree = sway_json("-t", "get_tree")
+        if not tree or overview_open():            # never picture the overview itself
+            return
+        wins = windows(tree)
+        if any(w["fullscreen"] and w["visible"] for w in wins):
+            prune(wins)
+            return
+        capture(wins)
+        prune(wins)
+
+    proc = subprocess.Popen(["swaymsg", "-r", "-m", "-t", "subscribe", '["window","workspace"]'],
+                            stdout=subprocess.PIPE, text=True)
+    decoder, buf = json.JSONDecoder(), ""
+    for line in proc.stdout:
+        buf += line
+        while buf.strip():
+            try:
+                _event, end = decoder.raw_decode(buf.lstrip())
+            except ValueError:
+                break
+            buf = buf.lstrip()[end:]
+            if timer[0]:
+                timer[0].cancel()
+            timer[0] = threading.Timer(0.5, refresh)
+            timer[0].start()
+
+
+def app_icon(win):
+    for ident in (win["app_id"], win["cls"]):
+        if not ident:
+            continue
+        for cand in (ident, ident.lower()):
+            try:
+                app = DesktopAppInfo.new(cand + ".desktop")
+            except TypeError:
+                app = None
+            if app and app.get_icon():
+                return app.get_icon()
+    for app in Gio.AppInfo.get_all():
+        wm = app.get_startup_wm_class() if hasattr(app, "get_startup_wm_class") else None
+        if wm and wm.lower() in (win["app_id"].lower(), win["cls"].lower()) and app.get_icon():
+            return app.get_icon()
+    return Gio.ThemedIcon.new_from_names([(win["app_id"] or win["cls"]).lower(), "application-x-executable"])
+
+
+class Overview(Gtk.Window):
+    def __init__(self, wins, monitor):
+        super().__init__()
+        self.get_style_context().add_class("sway-kit-overview")
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_namespace(self, "sway-kit-overview")
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+        GtkLayerShell.set_exclusive_zone(self, -1)
+        if monitor:
+            GtkLayerShell.set_monitor(self, monitor)
+        for edge in (GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT, GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM):
+            GtkLayerShell.set_anchor(self, edge, True)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
+        root.get_style_context().add_class("overview")
+        self.search = Gtk.SearchEntry(placeholder_text="Type to search windows")
+        self.search.set_halign(Gtk.Align.CENTER)
+        self.search.connect("search-changed", lambda *_: self.filter())
+        self.search.connect("activate", lambda *_: self.activate_selected())
+        root.pack_start(self.search, False, False, 0)
+
+        # one grid of every window, in workspace order (the workspace shows on each card)
+        self.grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.SINGLE, homogeneous=True,
+                                activate_on_single_click=True, min_children_per_line=1,
+                                max_children_per_line=6, column_spacing=18, row_spacing=18,
+                                valign=Gtk.Align.START, halign=Gtk.Align.CENTER)
+        self.grid.set_filter_func(self.matches)
+        self.grid.connect("child-activated", lambda _b, child: self.go(child.win))
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroll.add(self.grid)
+        root.pack_start(scroll, True, True, 0)
+        self.empty = Gtk.Label(label="No windows")
+        self.empty.get_style_context().add_class("empty")
+        root.pack_start(self.empty, False, False, 0)
+
+        self.icons = {}
+        rank = {ws: i for i, ws in enumerate(sorted({(w["ws_num"] if w["ws_num"] >= 0 else 10**6, w["ws"]) for w in wins}))}
+        for w in sorted(wins, key=lambda w: rank[(w["ws_num"] if w["ws_num"] >= 0 else 10**6, w["ws"])]):
+            child = Gtk.FlowBoxChild()
+            child.win = w
+            child.add(self.card(w, child))
+            self.grid.add(child)
+
+        self.add(root)
+        self.connect("key-press-event", self.key)
+        self.connect("button-press-event", self.background_click)
+        self.show_all()
+        self.filter()
+        children = self.grid.get_children()
+        target = next((c for c in children if c.win["focused"]), children[0] if children else None)
+        if target:
+            self.grid.select_child(target)
+            target.grab_focus()
+
+    def icon(self, w):
+        key = (w["app_id"], w["cls"])
+        if key not in self.icons:
+            self.icons[key] = app_icon(w)
+        return self.icons[key]
+
+    def card(self, w, child):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.get_style_context().add_class("card")
+        pic = None
+        path = os.path.join(CACHE, f"{w['id']}.png")
+        if os.path.exists(path):
+            try:
+                pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, THUMB_W, THUMB_H, True)
+            except GLib.Error:
+                pic = None
+        if pic is not None:
+            image = Gtk.Image.new_from_pixbuf(pic)
+        else:                                   # never seen yet: its app icon
+            image = Gtk.Image.new_from_gicon(self.icon(w), Gtk.IconSize.DIALOG)
+            image.set_pixel_size(96)
+        image.set_size_request(THUMB_W, THUMB_H)
+        box.pack_start(image, True, True, 0)
+
+        row = Gtk.Box(spacing=8)
+        icon = Gtk.Image.new_from_gicon(self.icon(w), Gtk.IconSize.LARGE_TOOLBAR)
+        icon.set_pixel_size(20)
+        row.pack_start(icon, False, False, 0)
+        label = Gtk.Label(label=w["title"] or w["app_id"] or w["cls"], xalign=0)
+        label.set_ellipsize(3)                  # …at the end
+        label.set_max_width_chars(1)
+        label.set_hexpand(True)
+        label.get_style_context().add_class("title")
+        if w["focused"]:
+            label.get_style_context().add_class("focused")
+        row.pack_start(label, True, True, 0)
+        ws = Gtk.Label(label=w["ws"].split(":", 1)[-1])
+        ws.get_style_context().add_class("ws")
+        row.pack_start(ws, False, False, 0)
+        box.pack_start(row, False, False, 0)
+
+        events = Gtk.EventBox()
+        events.add(box)
+        events.connect("button-press-event", self.card_click, child)
+        return events
+
+    # --- filtering and keys ---
+    def matches(self, child):
+        text = self.search.get_text().strip().lower()
+        w = child.win
+        return not text or text in f"{w['title']} {w['app_id']} {w['cls']} {w['ws']}".lower()
+
+    def filter(self):
+        self.grid.invalidate_filter()
+        shown = [c for c in self.grid.get_children() if self.matches(c)]
+        self.empty.set_visible(not shown)
+        if shown and (self.search.get_text() or not self.selected()):
+            self.grid.select_child(shown[0])
+
+    def selected(self):
+        sel = self.grid.get_selected_children()
+        return sel[0] if sel and self.matches(sel[0]) else None
+
+    def activate_selected(self):
+        child = self.selected()
+        if child:
+            self.go(child.win)
+
+    def key(self, _w, event):
+        key = event.keyval
+        if key == Gdk.KEY_Escape or (key in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab)
+                                     and event.state & Gdk.ModifierType.MOD4_MASK):
+            if key == Gdk.KEY_Escape and self.search.get_text():
+                self.search.set_text("")
+                return True
+            self.quit()
+            return True
+        if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            self.activate_selected()
+            return True
+        if key in (Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_Left, Gdk.KEY_Right) and self.search.has_focus():
+            child = self.selected()
+            if child:
+                child.grab_focus()
+                return False
+        if not self.search.has_focus() and self.search.handle_event(event):
+            self.search.grab_focus_without_selecting()
+            return True
+        return False
+
+    def card_click(self, _events, event, child):
+        if event.type == Gdk.EventType.BUTTON_PRESS and event.button == 2:
+            subprocess.run(["swaymsg", f"[con_id={child.win['id']}] kill"], capture_output=True)
+            self.grid.remove(child)
+            self.filter()
+            return True
+        return False
+
+    def background_click(self, _w, event):
+        widget = Gtk.get_event_widget(event)
+        while widget is not None:
+            if isinstance(widget, (Gtk.FlowBoxChild, Gtk.Entry)):
+                return False
+            widget = widget.get_parent()
+        self.quit()
+        return True
+
+    def go(self, w):
+        self.hide()
+        subprocess.run(["swaymsg", f"[con_id={w['id']}] focus"], capture_output=True)
+        self.quit()
+
+    def quit(self):
+        Gtk.main_quit()
+
+
+def focused_monitor(tree):
+    out = next((o for o in (sway_json("-t", "get_outputs") or []) if o.get("focused")), None)
+    if not out:
+        return None
+    display = Gdk.Display.get_default()
+    for i in range(display.get_n_monitors()):
+        g = display.get_monitor(i).get_geometry()
+        if (g.x, g.y) == (out["rect"]["x"], out["rect"]["y"]):
+            return display.get_monitor(i)
+    return None
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "watch":
+        watch()
+        return
+    if overview_open():                          # Super+Tab again closes it
+        os.kill(int(open(PIDFILE).read()), signal.SIGTERM)
+        return
+    with open(PIDFILE, "w") as f:
+        f.write(str(os.getpid()))
+    try:
+        tree = sway_json("-t", "get_tree")
+        wins = windows(tree) if tree else []
+        capture(wins)                            # windows on screen: fresh pictures
+        prune(wins)
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        signal.signal(signal.SIGTERM, lambda *_: Gtk.main_quit())
+        Overview(wins, focused_monitor(tree))
+        Gtk.main()
+    finally:
+        try:
+            os.remove(PIDFILE)
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    main()
