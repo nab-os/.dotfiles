@@ -120,13 +120,13 @@
     ],
     "modules-right": [
         "tray",
+        "idle_inhibitor",
         "custom/display",
         "sway/language",
-        "idle_inhibitor",
-        "backlight",
-        "pulseaudio",
-        "bluetooth",
         "network",
+        "bluetooth",
+        "pulseaudio",
+        "backlight",
         "battery",
         "custom/notification",
         "custom/power"
