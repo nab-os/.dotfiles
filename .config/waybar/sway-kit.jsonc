@@ -116,7 +116,8 @@
         "custom/close"
     ],
     "modules-center": [
-        "clock"
+        "clock",
+        "mpris"
     ],
     "modules-right": [
         "tray",
@@ -284,5 +285,29 @@
         "tooltip-format-enumerate-connected-battery": "{device_alias}  {device_battery_percentage}%",
         "on-click": "~/.local/bin/sway-kit-bluetooth",
         "on-click-right": "blueman-manager"
+    },
+    "mpris": {
+        "format": "{status_icon} {dynamic}",
+        "format-stopped": "",
+        "dynamic-order": [
+            "artist",
+            "title"
+        ],
+        "dynamic-separator": " \u2013 ",
+        "dynamic-len": 40,
+        "status-icons": {
+            "playing": "\uf04b",
+            "paused": "\uf04c",
+            "stopped": "\uf04d"
+        },
+        "ignored-players": [
+            "JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517"
+        ],
+        "tooltip-format": "{player}: {artist} \u2013 {title}\n{album}\nclick: player controls \u00b7 right-click: play/pause \u00b7 middle-click / scroll: next, previous",
+        "on-click": "swaync-client -t -sw",
+        "on-click-right": "playerctl --ignore-player=JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517 play-pause",
+        "on-click-middle": "playerctl --ignore-player=JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517 next",
+        "on-scroll-up": "playerctl --ignore-player=JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517 previous",
+        "on-scroll-down": "playerctl --ignore-player=JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517 next"
     }
 }

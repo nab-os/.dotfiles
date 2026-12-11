@@ -69,3 +69,5 @@ window#waybar.empty #window { padding: 0; }
 #bluetooth { color: @blue; }
 #bluetooth.off, #bluetooth.disabled { color: @overlay0; }
 
+#mpris { color: @subtext0; padding: 0 14px 0 4px; }
+#mpris.playing { color: @mauve; }
