@@ -29,13 +29,12 @@ def announce(path):
 
     def ask():
         name = os.path.basename(path)
-        try:                                # 5 minutes at most: never wait forever on a click
-            p = subprocess.run(["notify-send", "-a", "KDE Connect", "-i", "kdeconnect", "--wait",
-                                "-A", "open=Open", "-A", "copy=Copy", "-A", "folder=Show in folder",
-                                "File received from your phone", name],
-                               capture_output=True, text=True, timeout=300)
-        except subprocess.TimeoutExpired:
-            return
+        # sway-kit-notify, not notify-send: notify-send 0.8.8 drops the buttons. It waits 5 minutes
+        # at most for a click.
+        p = subprocess.run([os.path.expanduser("~/.local/bin/sway-kit-notify"), "-a", "KDE Connect",
+                            "-i", "kdeconnect", "-A", "open=Open", "-A", "copy=Copy",
+                            "-A", "folder=Show in folder", "File received from your phone", name],
+                           capture_output=True, text=True)
         choice = p.stdout.strip()
         if choice == "open":
             subprocess.Popen(["xdg-open", path])

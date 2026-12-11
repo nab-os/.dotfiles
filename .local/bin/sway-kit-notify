@@ -1,0 +1,84 @@
+#!/usr/bin/python3 -I
+"""A notification with buttons, and which one was clicked:
+    sway-kit-notify [-a APP] [-i ICON] [-t SECONDS] -A KEY=Label [-A KEY=Label…] SUMMARY [BODY]
+
+Prints the KEY of the button clicked (nothing if it was dismissed or ran out) and exits.
+Used like `notify-send --wait -A …`, which no longer shows buttons here: notify-send 0.8.8
+decides "actions are not supported by this notifications server" and drops them, although
+swaync supports them. This talks to the notification service directly (D-Bus).
+-t: how long to wait for a click (default 300 s). ICON: an icon name or an image file.
+"""
+import sys
+
+import gi
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+NAME, PATH, IFACE = "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications"
+
+
+def notify(summary, body="", app="", icon="", actions=(), wait=300):
+    """Shows it; returns the clicked action's key, or None."""
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    loop = GLib.MainLoop()
+    state = {"id": None, "choice": None, "early": []}
+
+    def on_signal(_c, _s, _p, _i, signal, params):
+        if signal not in ("ActionInvoked", "NotificationClosed"):
+            return                                    # e.g. ActivationToken, sent just before the click's
+        args = params.unpack()
+        if state["id"] is None:
+            state["early"].append((signal, args))     # arrived before Notify returned
+            return
+        if args[0] != state["id"]:
+            return
+        if signal == "ActionInvoked":
+            state["choice"] = args[1]
+        loop.quit()
+
+    sub = bus.signal_subscribe(NAME, IFACE, None, PATH, None, Gio.DBusSignalFlags.NONE, on_signal)
+    flat = [x for key, text in actions for x in (key, text)]
+    hints = {}
+    if icon.startswith("/"):
+        hints["image-path"] = GLib.Variant("s", icon)
+    reply = bus.call_sync(NAME, PATH, IFACE, "Notify",
+                          GLib.Variant("(susssasa{sv}i)", (app, 0, icon, summary, body, flat, hints, -1)),
+                          GLib.VariantType("(u)"), Gio.DBusCallFlags.NONE, 5000, None)
+    state["id"] = reply.unpack()[0]
+    if actions:
+        for signal, args in state["early"]:
+            if args[0] == state["id"]:
+                return args[1] if signal == "ActionInvoked" else None
+        GLib.timeout_add_seconds(wait, loop.quit)
+        loop.run()
+    bus.signal_unsubscribe(sub)
+    return state["choice"]
+
+
+def main():
+    args = sys.argv[1:]
+    app = icon = ""
+    wait, actions, rest = 300, [], []
+    while args:
+        a = args.pop(0)
+        if a == "-a" and args:
+            app = args.pop(0)
+        elif a == "-i" and args:
+            icon = args.pop(0)
+        elif a == "-t" and args:
+            wait = int(args.pop(0))
+        elif a == "-A" and args:
+            key, _, text = args.pop(0).partition("=")
+            actions.append((key, text or key))
+        else:
+            rest.append(a)
+    if not rest:
+        sys.exit(__doc__)
+    choice = notify(rest[0], rest[1] if len(rest) > 1 else "", app, icon, actions, wait)
+    if choice:
+        print(choice)
+
+
+if __name__ == "__main__":
+    main()
