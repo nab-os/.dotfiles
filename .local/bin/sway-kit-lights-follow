@@ -3,8 +3,8 @@
 
   on / off / toggle   follow the screen's main colour (remembered across logins; the lights
                       menu has the switch). Only lights that are on and can show colours follow;
-                      their brightness is left alone. Grey or dark screens (a terminal…)
-                      leave them on the last colour.
+                      their brightness is left alone. Grey screens leave them on the last
+                      colour; dark-themed ones (a tinted terminal) count by their tint.
   calibrate           match the light to the screen, hue by hue (see below).
   run                 the follower itself (started by "on", and by sway at login if enabled).
 
@@ -97,14 +97,15 @@ def screen_colour():
     except (IndexError, ValueError):
         return None
     bins = [[0.0, 0.0, 0.0, 0.0] for _ in range(24)]   # weight, Σw·cos, Σw·sin, Σw·sat
-    total = 0.0
+    total = tinted = 0.0
     for i in range(0, min(len(pixels), width * height * 3), 3):
         r, g, b = pixels[i] / 255, pixels[i + 1] / 255, pixels[i + 2] / 255
         h, s, v = colorsys.rgb_to_hsv(r, g, b)
         total += 1
-        if s < 0.25 or v < 0.2:
+        if s < 0.25 or v < 0.12:               # greys and near-black don't count
             continue
-        w = s * v * v
+        tinted += 1
+        w = s * v * v                          # vivid pixels weigh most, dark tinted ones a little
         k = bins[int(h * 24) % 24]
         k[0] += w
         k[1] += w * math.cos(h * 2 * math.pi)
@@ -115,7 +116,9 @@ def screen_colour():
     best = max(range(24), key=lambda j: bins[j][0] + 0.5 * (bins[j - 1][0] + bins[(j + 1) % 24][0]))
     group = [bins[(best + d) % 24] for d in (-1, 0, 1)]
     w = sum(k[0] for k in group)
-    if w / total < 0.02:                      # almost nothing colourful on screen
+    # nothing colourful on screen: neither vivid spots nor a large tinted area (a dark-themed
+    # terminal is a large tinted area: it counts, the light takes its hue)
+    if w / total < 0.02 and tinted / total < 0.15:
         return None
     hue = math.degrees(math.atan2(sum(k[2] for k in group), sum(k[1] for k in group))) % 360
     sat = min(1.0, sum(k[3] for k in group) / w * SAT_BOOST)
