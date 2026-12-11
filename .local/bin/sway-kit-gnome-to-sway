@@ -86,15 +86,30 @@ def sway_conf():
     idle = gs("org.gnome.desktop.session", "idle-delay") or 0
     lock_on = gs("org.gnome.desktop.screensaver", "lock-enabled") is not False
     lock_delay = gs("org.gnome.desktop.screensaver", "lock-delay") or 0
+    source = "GNOME"
+    # ~/.config/sway-kit/idle-minutes (one number, 0 = never) overrides GNOME's idle delay
+    override = Path.home() / ".config/sway-kit/idle-minutes"
+    if override.exists():
+        try:
+            idle, lock_on, lock_delay, source = int(float(override.read_text().split()[0]) * 60), True, 0, str(override)
+        except (ValueError, IndexError):
+            pass
     # before-sleep triggers the lock instead of running it, so lockers that stay in the
     # foreground (hyprlock) don't hold the suspend back; the sleep lets it draw first.
     idle_cmd = "exec swayidle -w lock '$lock' before-sleep 'loginctl lock-session; sleep 1'"
     if idle:
-        idle_cmd += f" timeout {idle} 'swaymsg \"output * power off\"' resume 'swaymsg \"output * power on\"'"
         if lock_on:
-            idle_cmd += f" timeout {idle + lock_delay} 'loginctl lock-session'"
-    lines += ["", (f"# GNOME: blank after {idle}s" if idle else "# GNOME: never blank") + f", lock {'on' if lock_on else 'off'}"
-              " (suspend-on-idle is left to you: add  timeout N 'systemctl suspend')", idle_cmd]
+            # dim 15 s before the lock (moving cancels it), lock, screens off 5 min later
+            idle_cmd += (f" timeout {max(idle + lock_delay - 15, 5)} '~/.local/bin/sway-kit-dim'"
+                         f" resume '~/.local/bin/sway-kit-dim off'"
+                         f" timeout {idle + lock_delay} '~/.local/bin/sway-kit-dim off; loginctl lock-session'"
+                         f" timeout {idle + lock_delay + 300} 'swaymsg \"output * power off\"'"
+                         f" resume 'swaymsg \"output * power on\"'")
+        else:
+            idle_cmd += f" timeout {idle} 'swaymsg \"output * power off\"' resume 'swaymsg \"output * power on\"'"
+    lines += ["", (f"# Idle ({source}): " + (f"dim, then lock after {idle + lock_delay}s" if idle and lock_on
+              else f"blank after {idle}s" if idle else "never blank"))
+              + " (suspend-on-idle is left to you: add  timeout N 'systemctl suspend')", idle_cmd]
     return "\n".join(l for l in lines if l is not None) + "\n"
 
 

@@ -1,0 +1,83 @@
+#!/usr/bin/python3 -I
+"""Dim every screen before the idle lock:  sway-kit-dim [off]  (swayidle: dim, then "off" on resume).
+
+A black overlay fades in to 70 % over 1.5 s on every screen, above windows and panels but
+passing all input through, so any movement reaches sway (which then ends the dim).
+Works on desktop monitors too (no backlight needed).
+"""
+import os
+import signal
+import sys
+
+import cairo
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell  # noqa: E402
+
+TARGET, STEPS, STEP_MS = 0.7, 30, 50
+level = [0.0]
+windows = []
+
+
+def overlay(monitor):
+    win = Gtk.Window()
+    visual = win.get_screen().get_rgba_visual()
+    if visual:
+        win.set_visual(visual)
+    win.set_app_paintable(True)
+    GtkLayerShell.init_for_window(win)
+    GtkLayerShell.set_namespace(win, "sway-kit-dim")
+    GtkLayerShell.set_monitor(win, monitor)
+    GtkLayerShell.set_layer(win, GtkLayerShell.Layer.OVERLAY)
+    GtkLayerShell.set_exclusive_zone(win, -1)
+    for edge in (GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT, GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM):
+        GtkLayerShell.set_anchor(win, edge, True)
+
+    def draw(_w, cr):
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0, 0, 0, level[0])
+        cr.paint()
+        return False
+    win.connect("draw", draw)
+    win.show_all()
+    win.input_shape_combine_region(cairo.Region())   # clicks and moves go through
+    return win
+
+
+def fade():
+    level[0] = min(TARGET, level[0] + TARGET / STEPS)
+    for w in windows:
+        w.queue_draw()
+    return level[0] < TARGET
+
+
+PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "sway-kit-dim.pid")
+
+
+def off():
+    """Stop the running dim (by its pid file: a name match would also hit swayidle)."""
+    try:
+        os.kill(int(open(PIDFILE).read()), signal.SIGTERM)
+    except (OSError, ValueError):
+        pass
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "off":
+        off()
+        return
+    off()                                    # only one at a time
+    with open(PIDFILE, "w") as f:
+        f.write(str(os.getpid()))
+    display = Gdk.Display.get_default()
+    for i in range(display.get_n_monitors()):
+        windows.append(overlay(display.get_monitor(i)))
+    GLib.timeout_add(STEP_MS, fade)
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()
