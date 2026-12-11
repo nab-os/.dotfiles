@@ -44,7 +44,7 @@ window#waybar { background: transparent; color: @text; }
 
 #clock { font-weight: 600; padding: 0 14px; }
 
-#tray, #image.claude-sudo, #custom-display, #custom-large-ui, #custom-lights, #custom-devices, #language, #idle_inhibitor, #backlight, #pulseaudio, #bluetooth,
+#tray, #image.claude-sudo, #custom-display, #custom-lights, #custom-devices, #language, #idle_inhibitor, #backlight, #pulseaudio, #bluetooth,
 #network, #battery, #custom-notification, #custom-power { padding: 0 9px; }
 #language { color: @overlay0; }
 #idle_inhibitor.activated { color: @peach; }
@@ -98,6 +98,3 @@ window#waybar.empty #window { padding: 0; }
 #custom-devices { color: @subtext0; }
 #custom-devices.low { color: @red; }
 /* claude-sudo (personal tool): the tray icon's padlock, grey off, mauve open while Claude has sudo */
-/* Large UI (per screen): mauve when this screen is enlarged */
-#custom-large-ui { color: @overlay0; }
-#custom-large-ui.on { color: @mauve; }
