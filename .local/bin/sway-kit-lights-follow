@@ -1,0 +1,343 @@
+#!/usr/bin/python3 -I
+"""Colour lights that follow the desktop:  sway-kit-lights-follow [on|off|toggle|calibrate|status]
+
+  on / off / toggle   follow the screen's main colour (remembered across logins; the lights
+                      menu has the switch). Only lights that are on and can show colours follow;
+                      their brightness is left alone. Grey or dark screens (a terminal…)
+                      leave them on the last colour.
+  calibrate           match the light to the screen, hue by hue (see below).
+  run                 the follower itself (started by "on", and by sway at login if enabled).
+
+Why calibrate: an RGBW light shows what it is asked badly — the part of a colour shared by red,
+green and blue goes to its white LED, so pastel colours come out white, and its hues are not
+the screen's. The follower therefore sends hue and saturation (hs_color), boosted, and corrects
+each hue with your calibration: for 8 hues you turn the light until it matches the swatch on
+screen (←/→ hue, ↑/↓ saturation, Enter next, Esc cancel). Saved in
+~/.config/sway-kit/lights-calibration.json, per light.
+"""
+import colorsys
+import importlib.machinery
+import importlib.util
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+
+CONFIG = os.path.expanduser("~/.config/sway-kit")
+CALIBRATION = os.path.join(CONFIG, "lights-calibration.json")
+ENABLED = os.path.join(CONFIG, "lights-follow")
+UNIT = "sway-kit-lights-follow"
+ANCHORS = [0, 45, 90, 135, 180, 225, 270, 315]
+PERIOD = 4                       # seconds between looks at the screen
+SAT_BOOST = 1.6                  # screen colours are rarely saturated; lights need it
+COLOUR_MODES = {"hs", "rgb", "rgbw", "rgbww", "xy"}
+
+
+def lights_module():
+    path = os.path.expanduser("~/.local/bin/sway-kit-lights")
+    loader = importlib.machinery.SourceFileLoader("sway_kit_lights", path)
+    spec = importlib.util.spec_from_loader("sway_kit_lights", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+L = lights_module()
+
+
+def load_calibration():
+    try:
+        return json.load(open(CALIBRATION))
+    except (OSError, ValueError):
+        return {}
+
+
+def colour_lights(states, only_on=True):
+    return [s for s in L.lights(states)
+            if set(s.get("attributes", {}).get("supported_color_modes") or []) & COLOUR_MODES
+            and (s["state"] == "on" or not only_on)]
+
+
+def corrected(entity, hue, sat, cal):
+    """Screen hue/sat (0-360, 0-1) -> what to send to this light (hue°, sat %)."""
+    table = cal.get(entity)
+    if table:
+        # interpolate the hue offset and saturation scale between the two nearest anchors
+        lo = int(hue // 45) % 8
+        hi = (lo + 1) % 8
+        t = (hue - ANCHORS[lo]) / 45
+        a, b = table.get(str(ANCHORS[lo])), table.get(str(ANCHORS[hi]))
+        if a and b:
+            off_a = (a[0] - ANCHORS[lo] + 180) % 360 - 180
+            off_b = (b[0] - ANCHORS[hi] + 180) % 360 - 180
+            hue = (hue + off_a + (off_b - off_a) * t) % 360
+            sat = sat * (a[1] + (b[1] - a[1]) * t) / 100
+    return round(hue, 1), round(max(0, min(100, sat * 100)), 1)
+
+
+# --- the screen's colour -------------------------------------------------------------------
+def screen_colour():
+    """(hue 0-360, saturation 0-1) of the focused screen's main vivid colour, or None if grey."""
+    out = subprocess.run(["swaymsg", "-r", "-t", "get_outputs"], capture_output=True, text=True).stdout
+    try:
+        outputs = json.loads(out)
+    except ValueError:
+        return None
+    focused = next((o for o in outputs if o.get("focused")), None)
+    if not focused or not focused.get("power", True):
+        return None
+    shot = subprocess.run(["grim", "-o", focused["name"], "-s", "0.04", "-t", "ppm", "-"],
+                          capture_output=True).stdout
+    try:
+        _magic, size, _maxval, pixels = shot.split(b"\n", 3)     # grim's PPM: P6, "W H", 255
+        width, height = map(int, size.split())
+    except (IndexError, ValueError):
+        return None
+    bins = [[0.0, 0.0, 0.0, 0.0] for _ in range(24)]   # weight, Σw·cos, Σw·sin, Σw·sat
+    total = 0.0
+    for i in range(0, min(len(pixels), width * height * 3), 3):
+        r, g, b = pixels[i] / 255, pixels[i + 1] / 255, pixels[i + 2] / 255
+        h, s, v = colorsys.rgb_to_hsv(r, g, b)
+        total += 1
+        if s < 0.25 or v < 0.2:
+            continue
+        w = s * v * v
+        k = bins[int(h * 24) % 24]
+        k[0] += w
+        k[1] += w * math.cos(h * 2 * math.pi)
+        k[2] += w * math.sin(h * 2 * math.pi)
+        k[3] += w * s
+    if not total:
+        return None
+    best = max(range(24), key=lambda j: bins[j][0] + 0.5 * (bins[j - 1][0] + bins[(j + 1) % 24][0]))
+    group = [bins[(best + d) % 24] for d in (-1, 0, 1)]
+    w = sum(k[0] for k in group)
+    if w / total < 0.02:                      # almost nothing colourful on screen
+        return None
+    hue = math.degrees(math.atan2(sum(k[2] for k in group), sum(k[1] for k in group))) % 360
+    sat = min(1.0, sum(k[3] for k in group) / w * SAT_BOOST)
+    return hue, sat
+
+
+def run():
+    cal = load_calibration()
+    cal_time = os.path.getmtime(CALIBRATION) if os.path.exists(CALIBRATION) else 0
+    last = {}
+    while True:
+        time.sleep(PERIOD)
+        if subprocess.run(["pgrep", "-x", "hyprlock"], capture_output=True).returncode == 0:
+            continue                          # locked: leave the lights as they are
+        if os.path.exists(CALIBRATION) and os.path.getmtime(CALIBRATION) != cal_time:
+            cal, cal_time = load_calibration(), os.path.getmtime(CALIBRATION)
+        try:
+            targets = colour_lights(L.api("GET", "/api/states"))
+        except (PermissionError, urllib.error.URLError, OSError, ValueError):
+            continue
+        if not targets:
+            continue
+        colour = screen_colour()
+        if colour is None:
+            continue                          # nothing colourful: keep the last colour
+        for s in targets:
+            eid = s["entity_id"]
+            hue, sat = corrected(eid, *colour, cal)
+            data = {"hs_color": [hue, sat]}
+            key = (hue, sat)
+            prev = last.get(eid)
+            if prev and abs((key[0] - prev[0] + 180) % 360 - 180) < 10 and abs(key[1] - prev[1]) < 12:
+                continue                      # no visible change: don't spam Home Assistant
+            try:
+                L.api("POST", "/api/services/light/turn_on", {"entity_id": eid, "transition": 2, **data})
+                last[eid] = key
+            except (urllib.error.URLError, OSError, ValueError):
+                pass
+
+
+# --- on / off --------------------------------------------------------------------------------
+def active():
+    return subprocess.run(["systemctl", "--user", "is-active", "--quiet", UNIT]).returncode == 0
+
+
+def start():
+    if not active():
+        subprocess.run(["systemd-run", "--user", "--quiet", f"--unit={UNIT}", "--collect",
+                        os.path.abspath(sys.argv[0]), "run"])
+
+
+def stop():
+    subprocess.run(["systemctl", "--user", "stop", UNIT], capture_output=True)
+
+
+def set_enabled(on):
+    os.makedirs(CONFIG, exist_ok=True)
+    if on:
+        open(ENABLED, "w").close()
+        start()
+        L.note("Lights follow the desktop" + ("" if load_calibration() else
+               " (not calibrated yet: lights menu > Calibrate colours)"))
+    else:
+        if os.path.exists(ENABLED):
+            os.remove(ENABLED)
+        stop()
+        L.note("Lights no longer follow the desktop")
+
+
+# --- calibration -----------------------------------------------------------------------------
+def calibrate():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, GLib, Gtk
+
+    try:
+        targets = colour_lights(L.api("GET", "/api/states"), only_on=False)
+    except PermissionError:
+        L.setup()
+        return
+    except (urllib.error.URLError, OSError) as e:
+        L.note(f"Home Assistant unreachable ({L.base_url()}): {e}")
+        return
+    if not targets:
+        L.note("No colour light to calibrate")
+        return
+    if len(targets) > 1:
+        i, _ = L.pick("Calibrate which light?", [(L.esc(L.name(s)), "color-select-symbolic") for s in targets])
+        if i is None:
+            return
+        targets = [targets[i]]
+    light = targets[0]
+    eid = light["entity_id"]
+    was_following = active()
+    stop()                                    # the follower would fight the calibration
+
+    cal = load_calibration()
+    table = dict(cal.get(eid, {}))
+    state = {"step": 0, "hue": 0.0, "sat": 100.0, "pending": None}
+
+    def load_step():
+        anchor = ANCHORS[state["step"]]
+        state["hue"], state["sat"] = table.get(str(anchor), [anchor, 100])
+        send()
+
+    def send():
+        if state["pending"]:
+            GLib.source_remove(state["pending"])
+
+        def go():
+            state["pending"] = None
+            try:
+                L.api("POST", "/api/services/light/turn_on",
+                      {"entity_id": eid, "hs_color": [state["hue"], state["sat"]], "transition": 0.3})
+            except (urllib.error.URLError, OSError, ValueError):
+                pass
+            return False
+        state["pending"] = GLib.timeout_add(150, go)   # light calls at most ~7 a second
+        area.queue_draw()
+        update_text()
+
+    GLib.set_prgname("sway-kit-lights-calibrate")
+    win = Gtk.Window(title="Calibrate lights")
+    win.set_default_size(560, 420)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=18)
+    area = Gtk.DrawingArea()
+    area.set_size_request(-1, 240)
+
+    def draw(_w, cr):
+        anchor = ANCHORS[state["step"]]
+        r, g, b = colorsys.hsv_to_rgb(anchor / 360, 0.85, 1)
+        cr.set_source_rgb(r, g, b)
+        cr.paint()
+    area.connect("draw", draw)
+    title = Gtk.Label(xalign=0)
+    info = Gtk.Label(xalign=0)
+    info.set_line_wrap(True)
+    box.pack_start(title, False, False, 0)
+    box.pack_start(area, True, True, 0)
+    box.pack_start(info, False, False, 0)
+    win.add(box)
+
+    def update_text():
+        anchor = ANCHORS[state["step"]]
+        title.set_markup(f"<big><b>{L.esc(L.name(light))}</b> — colour {state['step'] + 1} of {len(ANCHORS)}</big>")
+        info.set_markup(
+            "Turn the light until it looks like this swatch.\n"
+            "<b>← →</b> hue   <b>↑ ↓</b> saturation (lower it if the light is too deep; keep it high "
+            "if it turns white)   <b>Enter</b> next   <b>Backspace</b> back   <b>Esc</b> cancel\n"
+            f"<span alpha='60%'>sent: hue {state['hue']:.0f}° (screen {anchor}°), saturation {state['sat']:.0f} %</span>")
+
+    def finish(save):
+        if save:
+            cal[eid] = table
+            os.makedirs(CONFIG, exist_ok=True)
+            with open(CALIBRATION + ".tmp", "w") as f:
+                json.dump(cal, f, indent=1)
+            os.replace(CALIBRATION + ".tmp", CALIBRATION)
+            L.note("Light colours calibrated")
+        if was_following or os.path.exists(ENABLED):
+            start()
+        Gtk.main_quit()
+
+    def key(_w, event):
+        k = event.keyval
+        big = 10 if event.state & Gdk.ModifierType.SHIFT_MASK else 3
+        if k == Gdk.KEY_Left:
+            state["hue"] = (state["hue"] - big) % 360
+        elif k == Gdk.KEY_Right:
+            state["hue"] = (state["hue"] + big) % 360
+        elif k == Gdk.KEY_Up:
+            state["sat"] = min(100, state["sat"] + 5)
+        elif k == Gdk.KEY_Down:
+            state["sat"] = max(0, state["sat"] - 5)
+        elif k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            table[str(ANCHORS[state["step"]])] = [round(state["hue"], 1), state["sat"]]
+            if state["step"] == len(ANCHORS) - 1:
+                finish(True)
+                return True
+            state["step"] += 1
+            load_step()
+            return True
+        elif k == Gdk.KEY_BackSpace and state["step"] > 0:
+            state["step"] -= 1
+            load_step()
+            return True
+        elif k == Gdk.KEY_Escape:
+            finish(False)
+            return True
+        else:
+            return False
+        send()
+        return True
+
+    win.connect("key-press-event", key)
+    win.connect("delete-event", lambda *_: finish(False) or False)
+    if light["state"] != "on":
+        L.api("POST", "/api/services/light/turn_on", {"entity_id": eid})
+    load_step()
+    win.show_all()
+    Gtk.main()
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+    if cmd == "run":
+        run()
+    elif cmd == "on":
+        set_enabled(True)
+    elif cmd == "off":
+        set_enabled(False)
+    elif cmd == "toggle":
+        set_enabled(not os.path.exists(ENABLED))
+    elif cmd == "login":                      # from the sway config
+        if os.path.exists(ENABLED):
+            start()
+    elif cmd == "calibrate":
+        calibrate()
+    else:
+        print("on" if os.path.exists(ENABLED) else "off")
+
+
+if __name__ == "__main__":
+    main()

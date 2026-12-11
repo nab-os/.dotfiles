@@ -4,6 +4,7 @@
   menu      scenes, then each light (state, brightness). Click: toggle a light / activate a
             scene; right-click (Alt+P): brightness and colour for that light. Reopens after
             each action; Escape closes.
+            Also: follow the desktop's colour on/off, and calibrate colours (sway-kit-lights-follow).
   status    JSON for waybar's custom/lights: a bulb with the number of lights on.
   dim up|down   brighten / dim the lights that are on (scroll on the bar icon).
   off       turn every light off (right-click on the bar icon).
@@ -161,6 +162,12 @@ def menu():
             else:
                 rows.append((f"{esc(name(s))}  <span alpha='50%'>off</span>", "display-brightness-off-symbolic"))
             acts.append(("light", s))
+        if any(set(x.get("attributes", {}).get("supported_color_modes") or []) & {"hs", "rgb", "rgbw", "rgbww", "xy"} for x in li):
+            following = os.path.exists(os.path.expanduser("~/.config/sway-kit/lights-follow"))
+            rows.append((f"Follow the desktop  <span alpha='55%'>{'on' if following else 'off'}</span>", "preferences-desktop-wallpaper-symbolic"))
+            acts.append(("follow", None))
+            rows.append(("Calibrate colours…", "color-select-symbolic"))
+            acts.append(("calibrate", None))
         rows.append(("Home Assistant…", "applications-internet-symbolic"))
         acts.append(("web", None))
         extra = ("-a", ",".join(map(str, on))) if on else ()
@@ -168,6 +175,13 @@ def menu():
         if i is None:
             return
         kind, s = acts[i]
+        if kind in ("follow", "calibrate"):
+            follow = os.path.expanduser("~/.local/bin/sway-kit-lights-follow")
+            if kind == "calibrate":
+                subprocess.Popen([follow, "calibrate"])
+                return
+            subprocess.run([follow, "toggle"])
+            continue
         if kind == "web":
             subprocess.Popen(["xdg-open", base_url()])
             return
