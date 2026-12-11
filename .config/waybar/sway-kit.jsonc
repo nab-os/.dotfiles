@@ -252,7 +252,7 @@
     },
     "sway/window": {
         "format": "{title}",
-        "max-length": 28,
+        "max-length": 24,
         "icon": true,
         "icon-size": 16,
         "rewrite": {
@@ -283,7 +283,7 @@
             "title"
         ],
         "dynamic-separator": " \u2013 ",
-        "dynamic-len": 30,
+        "dynamic-len": 26,
         "status-icons": {
             "playing": "\uf04b",
             "paused": "\uf04c",
