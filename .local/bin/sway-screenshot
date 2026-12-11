@@ -9,11 +9,14 @@ set -eu
 if [ -d "$HOME/Screenshots" ]; then dir="$HOME/Screenshots"
 else dir=$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots; fi
 mkdir -p "$dir"
+# Selection overlay: a slight dark dim (slurp flashes 25% white on its first frame by default), the
+# selected area or screen left clear, mauve border
+SLURP_COLOURS="-b #11111b33 -c #cba6f7ff -s #00000000 -B #00000000 -w 2"
 file="$dir/Screenshot from $(date '+%Y-%m-%d %H-%M-%S').png"
 case ${1:-area} in
-    area)   geom=$(slurp -o -d) || exit 0; grim -g "$geom" "$file" ;;
+    area)   geom=$(slurp -o -d $SLURP_COLOURS) || exit 0; grim -g "$geom" "$file" ;;
     screen) grim -o "$(swaymsg -t get_outputs | jq -r '.[] | select(.focused) | .name')" "$file" ;;
-    edit)   geom=$(slurp -o -d) || exit 0; grim -g "$geom" "$file"
+    edit)   geom=$(slurp -o -d $SLURP_COLOURS) || exit 0; grim -g "$geom" "$file"
             exec swappy -f "$file" -o "$file" ;;   # annotate; Ctrl+S saves, Ctrl+C copies
     window) grim -g "$(swaymsg -t get_tree | jq -r '.. | select(.focused? == true) | .rect | "\(.x),\(.y) \(.width)x\(.height)"')" "$file" ;;
 esac
