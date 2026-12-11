@@ -1,0 +1,4 @@
+! Cursor for X11 apps under sway (XWayland): Chromium-based ones (Steam, Electron apps) take
+! the theme from here, not from XCURSOR_THEME. GNOME set it by itself; sway does not.
+Xcursor.theme: catppuccin-mocha-mauve-cursors
+Xcursor.size: 24
