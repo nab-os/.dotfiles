@@ -1,6 +1,7 @@
 #!/bin/sh
-# Animated wallpaper (like GNOME's Hanabi): the video named in ~/.config/sway-kit/wallpaper
-# (one line, a path) loops on every screen with mpvpaper, silent, GPU-decoded. It pauses
+# Animated wallpaper (like GNOME's Hanabi): ~/.config/sway-kit/wallpaper names (one line) a video,
+# which loops on every screen with mpvpaper, silent, GPU-decoded, or a folder of videos, played
+# in random order, a new one every 15 minutes. It pauses
 # whenever it can't be seen (windows or a fullscreen app over it), so it costs nothing
 # while you work or play. No file or no video: the static wallpaper stays.
 # Layer "bottom": above the static wallpaper (swaybg is restarted when screens change and would
@@ -14,7 +15,12 @@ if [ "${1:-}" = restart ]; then
 fi
 video=$(head -n1 "$conf" 2>/dev/null)
 case $video in "~/"*) video=$HOME/${video#\~/} ;; esac
-[ -f "$video" ] || exit 0
 command -v mpvpaper >/dev/null || exit 0
 pgrep -x mpvpaper >/dev/null && exit 0
-exec mpvpaper -l bottom -p -o "config=no load-scripts=no osc=no osd-level=0 no-audio loop hwdec=auto panscan=1.0 profile=fast" '*' "$video"
+mpv_opts="config=no load-scripts=no osc=no osd-level=0 no-audio loop hwdec=auto panscan=1.0 profile=fast"
+if [ -d "$video" ]; then
+    # slideshow: each video loops until the next one, 15 minutes later
+    exec mpvpaper -l bottom -p -n 900 -o "$mpv_opts shuffle" '*' "$video"
+fi
+[ -f "$video" ] || exit 0
+exec mpvpaper -l bottom -p -o "$mpv_opts" '*' "$video"
