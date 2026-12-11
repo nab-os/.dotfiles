@@ -1,16 +1,89 @@
 diff --git a/main.c b/main.c
-index 4fff144..4658253 100644
+index 4fff144..19c86a8 100644
 --- a/main.c
 +++ b/main.c
-@@ -473,7 +473,10 @@ handle_global(void *data, struct wl_registry *registry, uint32_t name,
+@@ -49,6 +49,7 @@ static struct wp_viewporter *viewporter;
+ static bool popup_xdg_surface_configured;
+ 
+ struct Output {
++    char oname[64]; /* sway-kit: the screen's name (DP-3…), for WVKBD_OUTPUT */
+     uint32_t name;
+     uint32_t w, h;
+     double scale;
+@@ -437,11 +438,25 @@ display_handle_mode(void *data, struct wl_output *wl_output, uint32_t flags,
+ {
+ }
+ 
++static void
++display_handle_name(void *data, struct wl_output *wl_output, const char *name)
++{
++    struct Output *output = data;
++    strncpy(output->oname, name, sizeof(output->oname) - 1);
++}
++
++static void
++display_handle_description(void *data, struct wl_output *wl_output, const char *d)
++{
++}
++
+ static const struct wl_output_listener output_listener = {
+     .geometry = display_handle_geometry,
+     .mode = display_handle_mode,
+     .done = display_handle_done,
+-    .scale = display_handle_scale};
++    .scale = display_handle_scale,
++    .name = display_handle_name,
++    .description = display_handle_description};
+ 
+ static void
+ xdg_wm_base_ping(void *data, struct xdg_wm_base *xdg_wm_base, uint32_t serial)
+@@ -466,15 +481,23 @@ handle_global(void *data, struct wl_registry *registry, uint32_t name,
+         if (wl_outputs_size < WL_OUTPUTS_LIMIT) {
+             struct Output *output = &wl_outputs[wl_outputs_size];
+             output->data =
+-                wl_registry_bind(registry, name, &wl_output_interface, 2);
++                wl_registry_bind(registry, name, &wl_output_interface,
++                                 version >= 4 ? 4 : 2); /* 4: has the name */
+             output->name = name;
+             output->scale = 1;
+             wl_output_add_listener(output->data, &output_listener, output);
              wl_outputs_size += 1;
          }
      } else if (strcmp(interface, wl_seat_interface.name) == 0) {
 -        seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);
-+        /* sway-kit: keep the FIRST seat (sway's seat0). Taking the last one put the virtual
-+         * keyboard on a second seat (iPad mode), where its keys went nowhere. */
-+        if (!seat)
+-        wl_seat_add_listener(seat, &seat_listener, NULL);
++        /* sway-kit: one seat, chosen by its place in the list: the first (sway's seat0) unless
++         * WVKBD_SEAT_INDEX says otherwise (1: the iPad's). Stock wvkbd took the last one, so
++         * its keyboard landed on the iPad's seat and its keys went nowhere. */
++        static int seat_no;
++        const char *want = getenv("WVKBD_SEAT_INDEX");
++        if (seat_no++ == (want ? atoi(want) : 0)) {
 +            seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);
-         wl_seat_add_listener(seat, &seat_listener, NULL);
++            wl_seat_add_listener(seat, &seat_listener, NULL);
++        }
      } else if (strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
          layer_shell =
+             wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 1);
+@@ -762,6 +785,14 @@ show()
+             wp_viewporter_get_viewport(viewporter, draw_surf.surf);
+     }
+ 
++    /* sway-kit: WVKBD_OUTPUT=NAME opens on that screen (else the compositor picks the focused
++     * one the first time, and it stays there) */
++    const char *want_output = getenv("WVKBD_OUTPUT");
++    if (want_output)
++        for (int i = 0; i < wl_outputs_size; i += 1)
++            if (strcmp(wl_outputs[i].oname, want_output) == 0)
++                current_output = &wl_outputs[i];
++
+     struct wl_output *current_output_data = NULL;
+     if (current_output)
+         current_output_data = current_output->data;
+@@ -1014,6 +1045,7 @@ main(int argc, char **argv)
+     struct wl_registry *registry = wl_display_get_registry(display);
+     wl_registry_add_listener(registry, &registry_listener, NULL);
+     wl_display_roundtrip(display);
++    wl_display_roundtrip(display); /* sway-kit: a second one, for the screens' names */
+ 
+     if (compositor == NULL) {
+         die("wl_compositor not available\n");

@@ -1,17 +1,18 @@
 #!/bin/sh
 # On-screen keyboard (wvkbd), one per screen, from each screen's pointing-hand icon in the bar:
-#   sway-kit-osk toggle   show / hide the keyboard of the focused screen (the bar's click focuses
-#                         its own screen first)
+#   sway-kit-osk toggle   show / hide the keyboard of the bar's screen (SWAY_KIT_OUTPUT, set by
+#                         sway-kit-here), else of the focused one
 #   sway-kit-osk status   JSON for waybar's custom/osk: mauve while this bar's screen shows one
 #   sway-kit-osk login    from the sway config: forgets the last session's keyboards
-# wvkbd stays on the screen where it first appears (sway puts it on the focused one), so each
-# screen gets its own, started the first time it is wanted there.
+# Each screen gets its own wvkbd, started the first time it is wanted there, on that screen
+# (WVKBD_OUTPUT). The iPad's screen gets one that listens and types on the iPad's seat
+# (WVKBD_SEAT_INDEX=1): taps from the iPad press its keys, and they go to the window the iPad's
+# user is in, while the desk keeps its own keyboard.
 # wvkbd types the characters on its keys whatever your layout (it has no bépo layout of its
 # own). It does not pop up by itself in text fields. (Squeekboard did, but always opened on the
 # TV, the first screen sway lists.)
-# Uses ~/.local/bin/wvkbd-mobintl, built with tools/wvkbd-first-seat.patch: stock wvkbd puts its
-# keyboard on the LAST seat, the iPad's (it exists from login), and moving it over to seat0
-# afterwards left WezTerm unable to type until restarted.
+# Uses ~/.local/bin/wvkbd-mobintl, built with tools/wvkbd-first-seat.patch (seat and screen
+# selection): stock wvkbd puts its keyboard on the LAST seat and on whatever screen has focus.
 dir=${XDG_RUNTIME_DIR:-/tmp}/sway-kit-osk
 SIGNAL=12
 WVKBD=$HOME/.local/bin/wvkbd-mobintl; [ -x "$WVKBD" ] || WVKBD=wvkbd-mobintl
@@ -21,11 +22,12 @@ alive() { [ -f "$dir/$1.pid" ] && kill -0 "$(cat "$dir/$1.pid")" 2>/dev/null; }
 
 case ${1:-status} in
     toggle)
-        out=$(focused); [ -n "$out" ] || exit 0
+        out=${SWAY_KIT_OUTPUT:-$(focused)}; [ -n "$out" ] || exit 0
+        seat=0; case $out in HEADLESS-*) seat=1 ;; esac      # the iPad's screen: the iPad's seat
         mkdir -p "$dir"
         if ! alive "$out"; then
-            # Catppuccin Mocha; appears on the focused screen, this one
-            setsid "$WVKBD" -L 300 -H 320 -R 10 --fn "Inter 15" \
+            # Catppuccin Mocha; on this screen, for this screen's seat
+            WVKBD_OUTPUT=$out WVKBD_SEAT_INDEX=$seat setsid "$WVKBD" -L 300 -H 320 -R 10 --fn "Inter 15" \
                 --bg 11111b --fg 313244 --fg-sp 45475a --press cba6f7 --press-sp cba6f7 \
                 --swipe b4befe --swipe-sp b4befe --text cdd6f4 --text-sp cdd6f4 \
                 >/dev/null 2>&1 </dev/null &
@@ -40,8 +42,6 @@ case ${1:-status} in
         rm -rf "$dir" ;;
     status)
         out=${WAYBAR_OUTPUT_NAME:-$(focused)}
-        # not on the iPad's screen: it can only open where your seat's focus is (iPadOS has its own)
-        case $out in HEADLESS-*) echo '{"text": ""}'; exit 0 ;; esac
         if alive "$out" && [ -e "$dir/$out.shown" ]; then
             printf '{"text": "\\uf25a", "class": "on", "tooltip": "On-screen keyboard on this screen: shown\\nclick: hide"}\n'
         else
