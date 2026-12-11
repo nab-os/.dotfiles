@@ -20,8 +20,11 @@ case "$what/$action" in
                            else setsid -f gammastep -l 48.85:2.34 -t 6500:4000 >/dev/null 2>&1; fi
                        else pkill -x gammastep; fi ;;
     ipad/status)       ~/.local/bin/sway-kit-ipad status ;;
-    ipad/set)          if wanted_on; then ~/.local/bin/sway-kit-ipad on; else ~/.local/bin/sway-kit-ipad off; fi
-                       # swaync closes its panel when a screen comes or goes (the iPad's): reopen it
-                       setsid -f sh -c 'sleep 1; swaync-client -op' >/dev/null 2>&1 ;;
+    ipad/set)          here=$(swaymsg -t get_outputs | jq -r '.[] | select(.focused) | .name')
+                       if wanted_on; then ~/.local/bin/sway-kit-ipad on; else ~/.local/bin/sway-kit-ipad off; fi
+                       # A new screen takes the focus and swaync's panel follows it: it jumped onto
+                       # the iPad's screen (still open, out of sight). Close it, come back to the
+                       # screen you were on, open it again there.
+                       setsid -f sh -c "sleep 0.5; swaync-client -cp; swaymsg -q 'focus output $here'; sleep 0.3; swaync-client -op" >/dev/null 2>&1 ;;
     *) echo "usage: sway-kit-toggle wifi|bluetooth|nightlight|ipad [status]" >&2; exit 2 ;;
 esac
