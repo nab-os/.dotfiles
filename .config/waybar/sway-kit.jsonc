@@ -149,10 +149,11 @@
         "spacing": 10,
         "icon-size": 16
     },
-    "sway/language": {
-        "format": "\uf11c {short} {variant}",
-        "on-click": "~/.local/bin/sway-kit-here swaymsg input type:keyboard xkb_switch_layout next",
-        "tooltip-format": "{long} (click, Super+Space or Super+N to switch)"
+    "custom/layout": {
+        "exec": "~/.local/bin/sway-kit-layout",
+        "return-type": "json",
+        "restart-interval": 5,
+        "on-click": "~/.local/bin/sway-kit-here swaymsg input type:keyboard xkb_switch_layout next"
     },
     "idle_inhibitor": {
         "format": "{icon}",
@@ -370,7 +371,7 @@
             "custom/display",
             "custom/lights",
             "custom/osk",
-            "sway/language",
+            "custom/layout",
             "network",
             "bluetooth",
             "custom/devices",

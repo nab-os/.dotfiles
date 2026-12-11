@@ -1,0 +1,79 @@
+#!/usr/bin/python3 -I
+"""Keyboard layout in the bar (waybar custom/layout, replaces sway/language):  sway-kit-layout
+
+Prints the layout of your real keyboards ("fr bepo", "fr azerty", "us") as waybar JSON, then
+again whenever it changes. Unlike sway/language it ignores virtual keyboards (the on-screen
+keyboard's has no layout, and the bar's layout went blank whenever it typed).
+"""
+import json
+import re
+import subprocess
+import sys
+
+LANG = {"French": "fr", "English": "us", "German": "de", "Spanish": "es", "Italian": "it"}
+
+
+def short(name):
+    """'French (BEPO)' -> 'fr bepo', 'English (US)' -> 'us'."""
+    m = re.match(r"^(\w+)(?: \((.*)\))?$", name or "")
+    if not m:
+        return name or ""
+    lang = LANG.get(m.group(1), m.group(1)[:2].lower())
+    variant = (m.group(2) or "").lower()
+    if variant in ("", "us", lang):
+        return lang
+    return f"{lang} {variant}"
+
+
+def real_keyboard(dev):
+    return (dev.get("type") == "keyboard" and dev.get("xkb_layout_names")
+            and not dev.get("identifier", "").startswith("0:0:"))   # virtual keyboards: 0:0:…
+
+
+def current():
+    out = subprocess.run(["swaymsg", "-r", "-t", "get_inputs"], capture_output=True, text=True).stdout
+    try:
+        devs = [d for d in json.loads(out) if real_keyboard(d)]
+    except ValueError:
+        return None
+    # the keyboard you actually use: one with a name, not the power button
+    devs.sort(key=lambda d: ("Power" in d.get("name", "") or "Video" in d.get("name", "")))
+    return devs[0] if devs else None
+
+
+last = None
+
+
+def show():
+    global last
+    dev = current()
+    if not dev:
+        return
+    name = dev.get("xkb_active_layout_name") or ""
+    if name == last:
+        return
+    last = name
+    print(json.dumps({"text": f"\uf11c {short(name)}", "class": short(name).replace(" ", "-"),
+                      "tooltip": f"{name} (click, Super+Space or Super+N to switch)"}), flush=True)
+
+
+def main():
+    show()
+    proc = subprocess.Popen(["swaymsg", "-r", "-m", "-t", "subscribe", '["input"]'],
+                            stdout=subprocess.PIPE, text=True)
+    decoder, buf = json.JSONDecoder(), ""
+    for line in proc.stdout:
+        buf += line
+        while buf.strip():
+            try:
+                event, end = decoder.raw_decode(buf.lstrip())
+            except ValueError:
+                break
+            buf = buf.lstrip()[end:]
+            if real_keyboard(event.get("input") or {}) or event.get("change") in ("xkb_layout", "xkb_keymap"):
+                show()
+    sys.exit(1)                                 # sway went away: waybar restarts us
+
+
+if __name__ == "__main__":
+    main()

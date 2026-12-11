@@ -44,9 +44,9 @@ window#waybar { background: transparent; color: @text; }
 
 #clock { font-weight: 600; padding: 0 14px; }
 
-#tray, #image.claude-sudo, #custom-display, #custom-osk, #custom-lights, #custom-devices, #language, #idle_inhibitor, #backlight, #pulseaudio, #bluetooth,
+#tray, #image.claude-sudo, #custom-display, #custom-osk, #custom-lights, #custom-devices, #custom-layout, #idle_inhibitor, #backlight, #pulseaudio, #bluetooth,
 #network, #battery, #custom-notification, #custom-power { padding: 0 9px; }
-#language { color: @overlay0; }
+#custom-layout { color: @overlay0; }
 #idle_inhibitor.activated { color: @peach; }
 #backlight { color: @yellow; }
 #pulseaudio { color: @blue; }
