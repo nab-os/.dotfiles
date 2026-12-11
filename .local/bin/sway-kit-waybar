@@ -3,7 +3,7 @@
 # SIGUSR2, segfaults with the now-playing module), and a missing bar strands the mouse.
 # To apply a config change, restart it instead of reloading: pkill -x waybar
 #
-# One bar per screen (the iPad's virtual one too), generated at each start from ~/.config/waybar/sway-kit.jsonc into
+# One bar per screen (plus a ready-made one for the iPad's virtual screen), generated at each start from ~/.config/waybar/sway-kit.jsonc into
 # $XDG_RUNTIME_DIR/sway-kit-waybar.json: its clicks focus that screen first (sway-kit-here
 # --output NAME), so menus open where you click. Plugging a screen in or out restarts the bar
 # One instance per session; ends with sway.
@@ -12,7 +12,9 @@ flock -n 9 || exit 0
 src=$HOME/.config/waybar/sway-kit.jsonc
 gen=${XDG_RUNTIME_DIR:-/tmp}/sway-kit-waybar.json
 
-screens() { swaymsg -t get_outputs | jq -r '[.[] | select(.active) | .name] | sort | join(" ")'; }
+# real screens only: the iPad's virtual ones get a ready-made bar (below), so iPad mode
+# coming or going does not restart every bar
+screens() { swaymsg -t get_outputs | jq -r '[.[] | select(.active and (.name | startswith("HEADLESS") | not)) | .name] | sort | join(" ")'; }
 
 generate() {
     python3 -I - "$src" "$gen" $(screens) <<'EOF'
@@ -27,11 +29,17 @@ for name in names:
     one = json.loads(text)
     one["output"] = name
     bars.append(one)
+# One more for whatever virtual screen iPad mode creates (HEADLESS-n, a new n each time): waybar
+# puts it up by itself when that screen appears. No screen name in its clicks: waybar ignores
+# the iPad's taps anyway.
+ipad = json.loads(json.dumps(bar))
+ipad["output"] = ["HEADLESS-%d" % i for i in range(1, 100)]
+bars.append(ipad)
 json.dump(bars, open(gen, "w"), indent=2)
 EOF
 }
 
-# Restart the bar when the set of screens changes (iPad mode on/off too)
+# Restart the bar when the set of real screens changes
 (
     last=$(screens)
     swaymsg -t subscribe -m '["output"]' 2>/dev/null | while read -r _; do

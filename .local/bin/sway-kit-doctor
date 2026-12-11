@@ -37,8 +37,8 @@ check "desktop portals are running (the bar waits for them)" \
     "systemctl --user reset-failed xdg-desktop-portal-gtk; systemctl --user restart xdg-desktop-portal-gtk xdg-desktop-portal"
 
 # --- the rice
-n_out=$(echo "$outputs" | jq '[.[] | select(.active)] | length')
-n_bar=$(jq 'length' "${XDG_RUNTIME_DIR:-/tmp}/sway-kit-waybar.json" 2>/dev/null || echo 0)
+n_out=$(echo "$outputs" | jq '[.[] | select(.active and (.name | startswith("HEADLESS") | not))] | length')
+n_bar=$(jq '[.[] | select(.output | type == "string")] | length' "${XDG_RUNTIME_DIR:-/tmp}/sway-kit-waybar.json" 2>/dev/null || echo 0)
 check "the bar is running, one per screen ($n_bar bars, $n_out screens)" "pgrep -x waybar && [ '$n_bar' = '$n_out' ]" \
     "pkill -x waybar   (its wrapper restarts it; no wrapper: swaymsg exec ~/.local/bin/sway-kit-waybar)"
 check "the dock is running" "pgrep -f '^/usr/bin/python3 -I $HOME/.local/bin/sway-kit-dock'" "swaymsg exec ~/.local/bin/sway-kit-dock"
