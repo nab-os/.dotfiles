@@ -40,6 +40,9 @@ HIDDEN = {"at.yrlf.wl_mirror"}
 
 CSS = b"""
 window.sway-kit-dock { background: transparent; }
+.dock scrolledwindow, .dock viewport { background: transparent; border: none; }
+.dock scrollbar { background: transparent; border: none; }
+.dock scrollbar slider { background: alpha(#cba6f7, 0.5); min-width: 3px; border-radius: 3px; }
 .dock {
     background: alpha(#1e1e2e, 0.92);
     border: 1px solid #313244;
@@ -205,7 +208,13 @@ class Dock(Gtk.Window):
         frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         frame.get_style_context().add_class("dock")
         self.apps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        frame.pack_start(self.apps_box, False, False, 0)
+        # too many apps for the screen's height (or a Large UI screen): the icons scroll (wheel),
+        # the grid button stays at the bottom
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                    vscrollbar_policy=Gtk.PolicyType.AUTOMATIC,
+                                    propagate_natural_width=True)
+        scroll.add(self.apps_box)
+        frame.pack_start(scroll, True, True, 0)
         grid = Gtk.Button()
         grid.get_style_context().add_class("grid")
         image = Gtk.Image.new_from_icon_name("view-app-grid-symbolic", Gtk.IconSize.DIALOG)
