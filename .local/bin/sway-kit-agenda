@@ -1,12 +1,13 @@
 #!/usr/bin/python3 -I
 """Next calendar event beside the clock (khal, fed by vdirsyncer from Nextcloud).
 
-  sway-kit-agenda status   JSON for waybar's custom/agenda: the next event in the next 12 h
-                           (hidden when there is none), tooltip: the next 7 days
+  sway-kit-agenda status   JSON for waybar's custom/agenda: the next event of the coming week
+                           (just the icon when there is none), tooltip: the next 7 days
   sway-kit-agenda open     khal's calendar in a terminal
   sway-kit-agenda sync     sync now (vdirsyncer), then refresh the bar
 Shows nothing until khal has calendars (see ~/.config/vdirsyncer/config).
 """
+import datetime
 import json
 import subprocess
 import sys
@@ -27,9 +28,10 @@ def status():
     if not khal("printcalendars").strip():
         print(json.dumps({"text": "", "class": "none"}))
         return
-    soon = khal("list", "--format", "{start-time}\t{all-day}\t{title}", "--day-format", "", "now", "12h")
-    nxt = next((l.split("\t") for l in soon.splitlines()
-                if l.count("\t") >= 2 and l.split("\t")[1] != "True"), None)
+    soon = khal("list", "--format", "{start-date-long}\t{start-time}\t{all-day}\t{title}",
+                "--day-format", "", "now", "7d")
+    nxt = next((l.split("\t", 3) for l in soon.splitlines()
+                if l.count("\t") >= 3 and l.split("\t")[2] != "True"), None)
     week = khal("list", "--format", "{start-end-time-style}  {title}",
                 "--day-format", "@@DAY@@{name} {date}", "today", "7d")
     lines = []
@@ -38,10 +40,24 @@ def status():
     tip = "\n".join(lines) or "Nothing in the next 7 days"
     tip += "\nclick: calendar · right-click: sync now"
     if nxt:
-        title = nxt[2] if len(nxt[2]) <= 28 else nxt[2][:27] + "…"
-        print(json.dumps({"text": f"{CAL} {nxt[0]} {title}", "class": "soon", "tooltip": tip}))
+        title = nxt[3] if len(nxt[3]) <= 28 else nxt[3][:27] + "…"
+        print(json.dumps({"text": f"{CAL} {when(nxt[0])}{nxt[1]} {title}", "class": "soon", "tooltip": tip}))
     else:
-        print(json.dumps({"text": "", "class": "free", "tooltip": tip}))
+        print(json.dumps({"text": CAL, "class": "free", "tooltip": tip}))
+
+
+def when(long_date):
+    """'' today, 'Tomorrow ' tomorrow, else the weekday ('Sun ')."""
+    try:
+        d = datetime.datetime.strptime(long_date, "%d/%m/%Y").date()
+    except ValueError:
+        return ""
+    today = datetime.date.today()
+    if d == today:
+        return ""
+    if d == today + datetime.timedelta(days=1):
+        return "Tomorrow "
+    return d.strftime("%a ")
 
 
 def main():
