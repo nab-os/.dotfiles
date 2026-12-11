@@ -50,6 +50,12 @@ gap=$(echo "$outputs" | jq -r '[.[] | select(.active and (.name | startswith("HE
 check "your screens touch (no gap, no overlap)" "[ -z '$gap' ]" \
     "fix the positions in ~/.config/sway/overrides/screens.conf ($gap)"
 
+# --- workspaces: the leftmost screen holds 11-19, the next 21-29 (not the order sway lists them)
+wsbad=$(swaymsg -t get_workspaces | jq -r --argjson outs "$(echo "$outputs" | jq '[.[] | select(.active and (.name | startswith("HEADLESS") | not) and .rect.x < 10000)] | sort_by(.rect.x) | map(.name)')" \
+    '[.[] | select(.num >= 0) | . as $w | ($outs | index($w.output)) as $i | select($i != null and (($w.num / 10 | floor) != $i + 1)) | "\($w.name) on \($w.output)"] | join(", ")')
+check "workspace groups follow the screens left to right" "[ -z '$wsbad' ]" \
+    "sway-kit-groups fix   ($wsbad)"
+
 # --- keyboards: every real keyboard has the same layouts
 lay=$(echo "$inputs" | jq -r '[.[] | select(.type == "keyboard" and (.identifier | startswith("0:0:") | not) and (.xkb_layout_names | length > 0)) | .xkb_layout_names | join(",")] | unique | length')
 check "all your keyboards share the same layouts" "[ '$lay' -le 1 ]" \

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Workspace groups by screen position (replaces "swaysome init 1"): the leftmost screen gets
+# 11-19, the next 21-29… swaysome itself numbers screens in the order sway lists them (the TV's
+# HDMI port first when it is on at login), so the desk screen's workspaces landed on the TV.
+# swaysome's Super+number keys follow the group of the workspace you are on, so this is enough.
+#   sway-kit-groups        at login (sway config)
+#   sway-kit-groups fix    also move already-open workspaces of each group back to its screen
+# (the iPad's virtual screen keeps its own "iPad" workspace; SWAY_KIT_GROUPS_ALL=1 includes
+# headless screens, for sway-kit-testbed)
+outs=$(swaymsg -t get_outputs | jq -r --arg all "${SWAY_KIT_GROUPS_ALL:-}" '[.[] | select(.active and ($all != "" or ((.name | startswith("HEADLESS") | not) and .rect.x < 10000)))] | sort_by(.rect.x) | .[].name')
+g=0; first=""
+for o in $outs; do
+    g=$((g + 1)); [ -n "$first" ] || first=$o
+    if [ "${1:-}" = fix ]; then
+        for ws in $(swaymsg -t get_workspaces | jq -r --argjson g "$g" '.[] | select(.num >= $g * 10 and .num < ($g + 1) * 10) | .name'); do
+            swaymsg -q "[workspace=\"^$ws\$\"] move workspace to output $o" 2>/dev/null
+        done
+    fi
+    # make sure the screen shows a workspace of its own group
+    cur=$(swaymsg -t get_outputs | jq -r --arg o "$o" '.[] | select(.name == $o) | .current_workspace')
+    case $cur in "$g"[0-9]) ;; *) swaymsg -q "focus output $o, workspace number ${g}1" ;; esac
+done
+[ -n "$first" ] && swaymsg -q "focus output $first"
