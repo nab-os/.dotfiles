@@ -178,7 +178,7 @@ def launch(app):
 
 
 class Dock(Gtk.Window):
-    def __init__(self, owner, monitor):
+    def __init__(self, owner, monitor, output=""):
         super().__init__()
         self.owner = owner
         self.get_style_context().add_class("sway-kit-dock")
@@ -205,7 +205,9 @@ class Dock(Gtk.Window):
         image.set_pixel_size(ICON_SIZE - 8)
         grid.add(image)
         grid.set_tooltip_text("Show apps (Super+A)")
-        grid.connect("clicked", lambda *_: subprocess.Popen(["sh", "-c", GRID]))
+        # open the grid on this dock's screen (menus open on the focused screen)
+        grid.connect("clicked", lambda *_: (output and sway("focus output " + output),
+                                             subprocess.Popen(["sh", "-c", GRID])))
         frame.pack_end(grid, False, False, 0)
         self.add(frame)
         self.show_all()
@@ -322,13 +324,13 @@ class Owner:
             monitor = display.get_monitor(i)
             g = monitor.get_geometry()
             if not names.get((g.x, g.y), "").startswith("HEADLESS"):
-                wanted.append(monitor)
+                wanted.append((monitor, names.get((g.x, g.y), "")))
         for monitor in list(self.docks):
-            if monitor not in wanted:
+            if monitor not in [m for m, _ in wanted]:
                 self.docks.pop(monitor).destroy()
-        for monitor in wanted:
+        for monitor, output in wanted:
             if monitor not in self.docks:
-                self.docks[monitor] = Dock(self, monitor)
+                self.docks[monitor] = Dock(self, monitor, output)
                 self.docks[monitor].fill(self.entries)
         return False
 

@@ -142,7 +142,7 @@
         "format": "\uf2d2 {count}",
         "show-empty": false,
         "tooltip-format": "{app}: {title}",
-        "on-click": "swaymsg scratchpad show"
+        "on-click": "~/.local/bin/sway-kit-here swaymsg scratchpad show"
     },
     "clock": {
         "format": "{:%a %d %b   %H:%M}",
@@ -155,7 +155,7 @@
                 "weeks": "<span color='#6c7086'>{}</span>"
             }
         },
-        "on-click": "swaync-client -t -sw"
+        "on-click": "~/.local/bin/sway-kit-here swaync-client -t -sw"
     },
     "tray": {
         "spacing": 10,
@@ -163,7 +163,7 @@
     },
     "sway/language": {
         "format": "\uf11c {short} {variant}",
-        "on-click": "swaymsg input type:keyboard xkb_switch_layout next",
+        "on-click": "~/.local/bin/sway-kit-here swaymsg input type:keyboard xkb_switch_layout next",
         "tooltip-format": "{long} (click, Super+Space or Super+N to switch)"
     },
     "idle_inhibitor": {
@@ -192,8 +192,8 @@
                 "\uf028"
             ]
         },
-        "on-click": "pavucontrol",
-        "on-click-right": "swayosd-client --output-volume mute-toggle",
+        "on-click": "~/.local/bin/sway-kit-here pavucontrol",
+        "on-click-right": "~/.local/bin/sway-kit-here swayosd-client --output-volume mute-toggle",
         "on-scroll-up": "swayosd-client --output-volume raise",
         "on-scroll-down": "swayosd-client --output-volume lower"
     },
@@ -204,8 +204,8 @@
         "tooltip-format-wifi": "{essid} ({signalStrength}%)\n{ipaddr}",
         "tooltip-format-ethernet": "{ifname} {ipaddr}",
         "max-length": 22,
-        "on-click": "~/.local/bin/sway-kit-wifi",
-        "on-click-right": "nm-connection-editor"
+        "on-click": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-wifi",
+        "on-click-right": "~/.local/bin/sway-kit-here nm-connection-editor"
     },
     "battery": {
         "format": "{icon} {capacity}%",
@@ -240,25 +240,25 @@
             "dnd-inhibited-none": "\uf1f6"
         },
         "exec": "swaync-client -swb",
-        "on-click": "swaync-client -t -sw",
-        "on-click-right": "swaync-client -d -sw"
+        "on-click": "~/.local/bin/sway-kit-here swaync-client -t -sw",
+        "on-click-right": "~/.local/bin/sway-kit-here swaync-client -d -sw"
     },
     "custom/power": {
         "format": "\uf011",
         "tooltip-format": "Lock, log out, suspend, restart, power off",
-        "on-click": "~/.local/bin/sway-power-menu"
+        "on-click": "~/.local/bin/sway-kit-here ~/.local/bin/sway-power-menu"
     },
     "custom/close": {
         "format": "\uf00d",
         "tooltip-format": "Close the focused window (right-click: window menu)",
-        "on-click": "swaymsg kill",
-        "on-click-right": "~/.local/bin/sway-window-menu"
+        "on-click": "~/.local/bin/sway-kit-here swaymsg kill",
+        "on-click-right": "~/.local/bin/sway-kit-here ~/.local/bin/sway-window-menu"
     },
     "custom/display": {
         "format": "\uf108",
         "tooltip-format": "Screens: extend, mirror, only one (Super+Shift+P)",
-        "on-click": "~/.local/bin/sway-display-menu",
-        "on-click-right": "nwg-displays"
+        "on-click": "~/.local/bin/sway-kit-here ~/.local/bin/sway-display-menu",
+        "on-click-right": "~/.local/bin/sway-kit-here nwg-displays"
     },
     "sway/window": {
         "format": "{title}",
@@ -269,8 +269,8 @@
             "": ""
         },
         "tooltip-format": "{title}\nmiddle-click: close \u00b7 right-click: window menu",
-        "on-click-middle": "swaymsg kill",
-        "on-click-right": "~/.local/bin/sway-window-menu"
+        "on-click-middle": "~/.local/bin/sway-kit-here swaymsg kill",
+        "on-click-right": "~/.local/bin/sway-kit-here ~/.local/bin/sway-window-menu"
     },
     "bluetooth": {
         "format": "\uf293",
@@ -282,8 +282,8 @@
         "tooltip-format-connected": "{device_enumerate}",
         "tooltip-format-enumerate-connected": "{device_alias}",
         "tooltip-format-enumerate-connected-battery": "{device_alias}  {device_battery_percentage}%",
-        "on-click": "~/.local/bin/sway-kit-bluetooth",
-        "on-click-right": "blueman-manager"
+        "on-click": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-bluetooth",
+        "on-click-right": "~/.local/bin/sway-kit-here blueman-manager"
     },
     "mpris": {
         "format": "{status_icon} {dynamic}",
@@ -303,9 +303,9 @@
             "JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517"
         ],
         "tooltip-format": "{player}: {artist} \u2013 {title}\n{album}\nclick: player controls \u00b7 right-click: play/pause \u00b7 middle-click: next \u00b7 scroll: this app's volume",
-        "on-click": "swaync-client -t -sw",
-        "on-click-right": "playerctl --ignore-player=JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517 play-pause",
-        "on-click-middle": "playerctl --ignore-player=JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517 next",
+        "on-click": "~/.local/bin/sway-kit-here swaync-client -t -sw",
+        "on-click-right": "~/.local/bin/sway-kit-here playerctl --ignore-player=JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517 play-pause",
+        "on-click-middle": "~/.local/bin/sway-kit-here playerctl --ignore-player=JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517 next",
         "on-scroll-up": "~/.local/bin/sway-kit-media-volume up",
         "on-scroll-down": "~/.local/bin/sway-kit-media-volume down"
     },
@@ -324,8 +324,8 @@
         "return-type": "json",
         "interval": 10,
         "signal": 8,
-        "on-click": "~/.local/bin/sway-kit-lights menu",
-        "on-click-right": "~/.local/bin/sway-kit-lights off",
+        "on-click": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-lights menu",
+        "on-click-right": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-lights off",
         "on-scroll-up": "~/.local/bin/sway-kit-lights dim up",
         "on-scroll-down": "~/.local/bin/sway-kit-lights dim down"
     },
@@ -351,7 +351,7 @@
         "return-type": "json",
         "interval": 60,
         "signal": 9,
-        "on-click": "~/.local/bin/sway-kit-agenda open",
-        "on-click-right": "~/.local/bin/sway-kit-agenda sync"
+        "on-click": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-agenda open",
+        "on-click-right": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-agenda sync"
     }
 }

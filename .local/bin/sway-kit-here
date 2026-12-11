@@ -1,0 +1,7 @@
+#!/bin/sh
+# Run a bar click's command on the screen that was clicked: waybar names its screen in
+# WAYBAR_OUTPUT_NAME, and menus/panels (rofi, notification centre, wlogout…) open on the
+# focused screen, which isn't necessarily the one under the mouse (focus_follows_mouse no).
+#   sway-kit-here COMMAND...
+[ -n "${WAYBAR_OUTPUT_NAME:-}" ] && swaymsg -q "focus output $WAYBAR_OUTPUT_NAME"
+exec sh -c "$*"
