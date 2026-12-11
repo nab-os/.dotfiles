@@ -26,8 +26,13 @@ case ${1:-status} in
         seat=0; case $out in HEADLESS-*) seat=1 ;; esac      # the iPad's screen: the iPad's seat
         mkdir -p "$dir"
         if ! alive "$out"; then
+            # Height from the screen's: 28 % of it (300 px on a 1080 screen), 38 % on the iPad's,
+            # which is touched with a finger; the key labels grow with it.
+            H=$(swaymsg -t get_outputs | jq -r --arg o "$out" '.[] | select(.name == $o) | .rect.height')
+            pct=28; [ "$seat" = 1 ] && pct=38
+            h=$(( ${H:-1080} * pct / 100 )); font=$(( h / 20 ))
             # Catppuccin Mocha; on this screen, for this screen's seat
-            WVKBD_OUTPUT=$out WVKBD_SEAT_INDEX=$seat setsid "$WVKBD" -L 300 -H 320 -R 10 --fn "Inter 15" \
+            WVKBD_OUTPUT=$out WVKBD_SEAT_INDEX=$seat setsid "$WVKBD" -L "$h" -H "$h" -R 10 --fn "Inter $font" \
                 --bg 11111b --fg 313244 --fg-sp 45475a --press cba6f7 --press-sp cba6f7 \
                 --swipe b4befe --swipe-sp b4befe --text cdd6f4 --text-sp cdd6f4 \
                 >/dev/null 2>&1 </dev/null &
