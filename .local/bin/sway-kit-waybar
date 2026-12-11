@@ -44,6 +44,8 @@ while pgrep -x sway >/dev/null; do
     started=$(date +%s)
     generate
     waybar -c "$gen" -s "$HOME/.config/waybar/sway-kit.css" 9>&-
+    # the notification bell's "swaync-client -swb" outlives each waybar: don't let them pile up
+    pkill -x -f 'swaync-client -swb' 
     # crashing right at start (broken config): don't spin
     [ $(( $(date +%s) - started )) -lt 5 ] && sleep 5
 done
