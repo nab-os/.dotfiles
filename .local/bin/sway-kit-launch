@@ -1,0 +1,39 @@
+#!/usr/bin/python3 -I
+"""Start an app from its .desktop file:  sway-kit-launch FILE.desktop
+
+D-Bus activated apps (Files, Software…) get their "open a window" request lost when the launcher
+exits while their service is still starting (`gio launch` does), so the first click shows nothing:
+for those, `gapplication launch` waits until the app has the request. Others start normally.
+Used by the dock, the app menu and the login autostart.
+"""
+import os
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio  # noqa: E402
+
+try:
+    gi.require_version("GioUnix", "2.0")
+    from gi.repository import GioUnix  # noqa: E402
+    DesktopAppInfo = GioUnix.DesktopAppInfo
+except (ImportError, ValueError):
+    DesktopAppInfo = Gio.DesktopAppInfo
+
+
+def main():
+    path = sys.argv[1]
+    app = DesktopAppInfo.new_from_filename(path) if os.path.isfile(path) else DesktopAppInfo.new(path)
+    if app is None:
+        sys.exit(f"sway-kit-launch: no app {path}")
+    if app.get_boolean("DBusActivatable"):
+        app_id = app.get_id().removesuffix(".desktop")
+        if subprocess.run(["gapplication", "launch", app_id], capture_output=True).returncode == 0:
+            return
+    subprocess.run(["gio", "launch", app.get_filename()])
+
+
+if __name__ == "__main__":
+    main()

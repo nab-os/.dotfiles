@@ -15,6 +15,7 @@ import shlex
 import subprocess
 import sys
 import threading
+import time
 
 import gi
 
@@ -52,6 +53,9 @@ window.sway-kit-dock { background: transparent; }
     padding: 5px 7px 5px 3px; margin: 1px 0; border-radius: 12px;
 }
 .dock button:hover { background: #313244; }
+.dock button:active { background: #45475a; padding: 6px 6px 4px 4px; }
+@keyframes sway-kit-dock-pulse { from { opacity: 1; } to { opacity: 0.35; } }
+.dock button.launching image { animation: sway-kit-dock-pulse 0.55s ease-in-out infinite alternate; }
 .dock button.focused { background: #45475a; }
 .dots { min-width: 4px; margin-right: 4px; }
 .dot { min-width: 4px; min-height: 4px; margin: 1px 0; border-radius: 2px; background: #7f849c; }
@@ -176,7 +180,8 @@ class Favourites:
 
 
 def launch(app):
-    sway("exec", "gio launch " + shlex.quote(app.get_filename()))
+    # sway-kit-launch: D-Bus activated apps (Files, Software…) start on the first click
+    sway("exec", "~/.local/bin/sway-kit-launch " + shlex.quote(app.get_filename()))
 
 
 class Dock(Gtk.Window):
@@ -231,6 +236,8 @@ class Dock(Gtk.Window):
         style = btn.get_style_context()
         if any(w["focused"] for w in entry["windows"]):
             style.add_class("focused")
+        if entry.get("launching"):
+            style.add_class("launching")
         row = Gtk.Box()
         dots = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
         dots.get_style_context().add_class("dots")
@@ -248,7 +255,9 @@ class Dock(Gtk.Window):
         btn.add(row)
         btn.set_has_tooltip(True)
         btn.connect("query-tooltip", self.tooltip, entry["key"])
-        btn.connect("button-release-event", self.clicked, entry["key"])
+        # act on press: the dock rebuilds its buttons when windows change, and a rebuild between
+        # press and release used to swallow the click (nothing started the first time)
+        btn.connect("button-press-event", self.clicked, entry["key"])
         return btn
 
     def tooltip(self, _btn, _x, _y, _keyboard, tip, key):
@@ -261,12 +270,15 @@ class Dock(Gtk.Window):
         return True
 
     def clicked(self, btn, event, key):
+        if event.type != Gdk.EventType.BUTTON_PRESS:   # the extra events of a double click
+            return True
         entry = self.owner.entry(key)
         if not entry:
             return True
         if event.button == 1:
             self.owner.activate(entry)
-        elif event.button == 2 and entry["app"]:
+            return False                               # let GTK show the pressed look
+        if event.button == 2 and entry["app"]:
             launch(entry["app"])
         elif event.button == 3:
             self.menu(btn, event, entry)
@@ -308,6 +320,7 @@ class Owner:
         self.apps = Apps()
         self.favourites = Favourites(self.schedule)
         self.entries, self.signature, self.docks = [], None, {}
+        self.launching = {}   # app key -> when it was started (icon pulses until a window opens)
         self.pending = False
         display = Gdk.Display.get_default()
         display.connect("monitor-added", lambda *_: GLib.timeout_add(500, self.sync_monitors))
@@ -367,8 +380,13 @@ class Owner:
                                "ident": ident, "fav": False, "windows": []}
                 entries.append(by_key[key])
             by_key[key]["windows"].append(win)
+        now = time.monotonic()
+        self.launching = {k: t for k, t in self.launching.items()
+                          if now - t < 10 and k in by_key and not by_key[k]["windows"]}
+        for e in entries:
+            e["launching"] = e["key"] in self.launching
         self.entries = entries
-        signature = [(e["key"], e["fav"], tuple((w["id"], w["focused"]) for w in e["windows"]))
+        signature = [(e["key"], e["fav"], e["launching"], tuple((w["id"], w["focused"]) for w in e["windows"]))
                      for e in entries]
         if signature != self.signature:
             self.signature = signature
@@ -384,6 +402,9 @@ class Owner:
         if not wins:
             if entry["app"]:
                 launch(entry["app"])
+                self.launching[entry["key"]] = time.monotonic()   # icon pulses until its window opens
+                self.schedule()
+                GLib.timeout_add(10500, self.schedule)
             return
         current = next((i for i, w in enumerate(wins) if w["focused"]), None)
         target = wins[(current + 1) % len(wins)] if current is not None else wins[0]

@@ -100,7 +100,7 @@ def launch(app_id):
     if app is None or not app.get_filename():
         return
     # Start it through sway so it does not belong to rofi
-    subprocess.Popen(["swaymsg", "exec", "gio launch " + shlex.quote(app.get_filename())],
+    subprocess.Popen(["swaymsg", "exec", "~/.local/bin/sway-kit-launch " + shlex.quote(app.get_filename())],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

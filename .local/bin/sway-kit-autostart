@@ -90,7 +90,7 @@ def main():
     time.sleep(1)  # let swaysome set up the workspaces first
     before = set(windows())
     for e in entries:
-        swaymsg("exec", "gio launch " + shlex.quote(e["app"].get_filename()))
+        swaymsg("exec", "~/.local/bin/sway-kit-launch " + shlex.quote(e["app"].get_filename()))
 
     taken = set()
     deadline = time.time() + TIMEOUT
