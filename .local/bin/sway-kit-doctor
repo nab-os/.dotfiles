@@ -38,6 +38,10 @@ check "desktop portals are running (the bar waits for them)" \
     "systemctl --user is-active xdg-desktop-portal xdg-desktop-portal-gtk" \
     "systemctl --user reset-failed xdg-desktop-portal-gtk; systemctl --user restart xdg-desktop-portal-gtk xdg-desktop-portal"
 
+check "Flatpak apps can start (document portal mounted)" \
+    "mount | grep -q \" \${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}/doc \"" \
+    "systemctl --user restart xdg-document-portal   (it can come back from a re-login unmounted: Steam and other Flatpaks then fail with 'Can't find source path …/doc/by-app')"
+
 # --- the rice
 n_out=$(echo "$outputs" | jq '[.[] | select(.active and (.name | startswith("HEADLESS") | not))] | length')
 n_bar=$(jq '[.[] | select(.output | type == "string")] | length' "${XDG_RUNTIME_DIR:-/tmp}/sway-kit-waybar.json" 2>/dev/null || echo 0)
