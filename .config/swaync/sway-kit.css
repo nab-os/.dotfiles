@@ -30,15 +30,9 @@
 .widget-buttons-grid flowboxchild > button:hover { background: #45475a; }
 .widget-buttons-grid flowboxchild > button.toggle:checked,
 .widget-buttons-grid flowboxchild > button.active { background: #cba6f7; color: #1e1e2e; }
-.widget-volume, .widget-backlight { background: #181825; border-radius: 12px; margin: 4px 8px; padding: 4px 10px; }
-.widget-volume label, .widget-backlight label { color: #cba6f7; font-size: 16px; }
-.widget-mpris { border-radius: 12px; }
 
 /* Dimmed backdrop behind the control centre: its window covers the screen and a click on
    the backdrop closes it. Needs the .blank-window class to beat swaync's own transparent rule. */
 .blank-window { background: rgba(17, 17, 27, 0.6); }
 
 /* Sliders in Mocha mauve instead of the GTK theme's accent */
-.widget-volume scale trough, .widget-backlight scale trough { background: #313244; }
-.widget-volume scale trough highlight, .widget-backlight scale trough highlight { background: #cba6f7; }
-.widget-volume scale trough slider, .widget-backlight scale trough slider { background: #cdd6f4; }

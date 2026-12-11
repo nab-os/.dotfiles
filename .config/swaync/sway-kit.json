@@ -22,11 +22,9 @@
     "timeout-critical": 0,
     "text-empty": "No notifications",
     "widgets": [
-        "title",
-        "dnd",
         "buttons-grid",
-        "volume",
-        "backlight",
+        "dnd",
+        "title",
         "notifications"
     ],
     "widget-config": {
@@ -37,15 +35,6 @@
         },
         "dnd": {
             "text": "Do not disturb"
-        },
-        "volume": {
-            "label": "",
-            "show-per-app": true,
-            "show-per-app-icon": true
-        },
-        "backlight": {
-            "label": "",
-            "device": "intel_backlight"
         },
         "buttons-grid": {
             "buttons-per-row": 3,
