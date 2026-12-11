@@ -345,4 +345,9 @@ wezterm.on('update-right-status', function(window, pane)
   window:set_right_status(wezterm.format(elements))
 end)
 
+-- Keys straight to the terminal, no input-method round trip: with the IME on (Wayland
+-- text-input), WezTerm stopped typing anything once an on-screen keyboard had been used.
+-- Dead keys and bépo still work (WezTerm composes them itself).
+config.use_ime = false
+
 return config
