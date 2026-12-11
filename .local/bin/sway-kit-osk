@@ -6,24 +6,22 @@
 # wvkbd types the characters on its keys whatever your layout (it has no bépo layout of its
 # own). It does not pop up by itself in text fields: the icon shows it. (Squeekboard did, but
 # always opened on the TV, the first screen sway lists.)
+# Uses ~/.local/bin/wvkbd-mobintl, built with tools/wvkbd-first-seat.patch: stock wvkbd puts its
+# keyboard on the LAST seat, the iPad's (it exists from login), and moving it over to seat0
+# afterwards left WezTerm unable to type until restarted.
 run=${XDG_RUNTIME_DIR:-/tmp}
 shown=$run/sway-kit-osk.shown
 SIGNAL=12
+WVKBD=$HOME/.local/bin/wvkbd-mobintl; [ -x "$WVKBD" ] || WVKBD=wvkbd-mobintl
 pid() { pgrep -x wvkbd-mobintl | head -1; }
+signal() { pkill "-$1" -x wvkbd-mobintl; }       # every instance, so none stays on screen
 refresh() { pkill -RTMIN+$SIGNAL -x waybar; }
 
 start() {   # start [--hidden]
     # Catppuccin Mocha
-    setsid wvkbd-mobintl "$@" -L 300 -H 320 -R 10 --fn "Inter 15" \
+    setsid "$WVKBD" "$@" -L 300 -H 320 -R 10 --fn "Inter 15" \
         --bg 11111b --fg 313244 --fg-sp 45475a --press cba6f7 --press-sp cba6f7 \
         --swipe b4befe --swipe-sp b4befe --text cdd6f4 --text-sp cdd6f4 >/dev/null 2>&1 </dev/null &
-    # wvkbd puts its virtual keyboard on the last seat sway announces, the iPad's (it exists from
-    # login): its keys would go nowhere. Move it to your seat once it is there.
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        swaymsg -t get_inputs | jq -e 'any(.[]; .identifier == "0:0:wlr_virtual_keyboard_v1")' >/dev/null && break
-        sleep 0.1
-    done
-    swaymsg 'seat seat0 attach "0:0:wlr_virtual_keyboard_v1"' >/dev/null
 }
 
 case ${1:-status} in
@@ -32,9 +30,9 @@ case ${1:-status} in
         if [ -z "$p" ]; then
             start; : > "$shown"                           # not running yet: start shown
         elif [ -e "$shown" ]; then
-            kill -USR1 "$p"; rm -f "$shown"               # hide
+            signal USR1; rm -f "$shown"                   # hide
         else
-            kill -USR2 "$p"; : > "$shown"                 # show
+            signal USR2; : > "$shown"                     # show
         fi
         refresh ;;
     login)
