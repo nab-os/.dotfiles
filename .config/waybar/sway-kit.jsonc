@@ -249,8 +249,7 @@
         "return-type": "json",
         "interval": 30,
         "signal": 12,
-        "on-click": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-osk toggle",
-        "on-click-right": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-osk show"
+        "on-click": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-osk toggle"
     },
     "custom/display": {
         "format": "\uf108",
