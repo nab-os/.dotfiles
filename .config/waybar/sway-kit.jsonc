@@ -243,6 +243,14 @@
         "on-click": "~/.local/bin/sway-kit-here swaymsg kill",
         "on-click-right": "~/.local/bin/sway-kit-here ~/.local/bin/sway-window-menu"
     },
+    "custom/osk": {
+        "exec": "~/.local/bin/sway-kit-osk status",
+        "return-type": "json",
+        "interval": 30,
+        "signal": 12,
+        "on-click": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-osk toggle",
+        "on-click-right": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-osk show"
+    },
     "custom/display": {
         "format": "\uf108",
         "tooltip-format": "Screens: extend, mirror, only one (Super+Shift+P)",
@@ -361,6 +369,7 @@
             "idle_inhibitor",
             "custom/display",
             "custom/lights",
+            "custom/osk",
             "sway/language",
             "network",
             "bluetooth",
