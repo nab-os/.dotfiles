@@ -113,23 +113,11 @@
         "mpris"
     ],
     "modules-center": [
-        "clock",
-        "custom/agenda"
+        "clock"
     ],
     "modules-right": [
-        "privacy",
-        "tray",
-        "idle_inhibitor",
-        "custom/display",
-        "custom/lights",
-        "sway/language",
-        "network",
-        "bluetooth",
-        "pulseaudio",
-        "backlight",
-        "battery",
-        "custom/notification",
-        "custom/power"
+        "custom/agenda",
+        "group/status"
     ],
     "sway/workspaces": {
         "disable-scroll": false,
@@ -351,7 +339,25 @@
         "return-type": "json",
         "interval": 60,
         "signal": 9,
-        "on-click": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-agenda open",
+        "on-click": "~/.local/bin/sway-kit-here gnome-calendar",
         "on-click-right": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-agenda sync"
+    },
+    "group/status": {
+        "orientation": "horizontal",
+        "modules": [
+            "privacy",
+            "tray",
+            "idle_inhibitor",
+            "custom/display",
+            "custom/lights",
+            "sway/language",
+            "network",
+            "bluetooth",
+            "pulseaudio",
+            "backlight",
+            "battery",
+            "custom/notification",
+            "custom/power"
+        ]
     }
 }

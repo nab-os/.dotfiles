@@ -3,7 +3,7 @@
 
   sway-kit-agenda status   JSON for waybar's custom/agenda: the next event of the coming week
                            (just the icon when there is none), tooltip: the next 7 days
-  sway-kit-agenda open     khal's calendar in a terminal
+  sway-kit-agenda open     GNOME Calendar (your Nextcloud calendars via GNOME online accounts)
   sway-kit-agenda sync     sync now (vdirsyncer), then refresh the bar
 Shows nothing until khal has calendars (see ~/.config/vdirsyncer/config).
 """
@@ -38,7 +38,7 @@ def status():
     for l in (l for l in week.splitlines() if l.strip()):
         lines.append(f"<b>{esc(l[7:])}</b>" if l.startswith("@@DAY@@") else "   " + esc(l))
     tip = "\n".join(lines) or "Nothing in the next 7 days"
-    tip += "\nclick: calendar · right-click: sync now"
+    tip += "\nclick: GNOME Calendar · right-click: sync now"
     if nxt:
         title = nxt[3] if len(nxt[3]) <= 28 else nxt[3][:27] + "…"
         print(json.dumps({"text": f"{CAL} {when(nxt[0])}{nxt[1]} {title}", "class": "soon", "tooltip": tip}))
@@ -63,7 +63,7 @@ def when(long_date):
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
     if cmd == "open":
-        subprocess.Popen(["wezterm", "start", "--class", "khal", "--", "ikhal"])
+        subprocess.Popen(["gnome-calendar"])
     elif cmd == "sync":
         subprocess.run(["vdirsyncer", "sync"], capture_output=True)
         subprocess.run(["pkill", "-RTMIN+9", "-x", "waybar"])

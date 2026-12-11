@@ -85,4 +85,12 @@ window#waybar.empty #window { padding: 0; }
 #privacy { padding: 0 6px 0 9px; }
 #privacy-item.audio-in { color: @red; }
 #privacy-item.screenshare { color: @peach; }
-#custom-agenda { color: @mauve; padding: 0 14px 0 0; }
+/* Right side: two islands, the agenda and the status icons (group/status) */
+.modules-right { background: transparent; border: none; padding: 0; }
+#status, #custom-agenda {
+    background: alpha(@base, 0.92);
+    border: 1px solid @surface0;
+    border-radius: 14px;
+}
+#status { padding: 0 6px; }
+#custom-agenda { color: @mauve; padding: 0 14px; margin-right: 8px; }
