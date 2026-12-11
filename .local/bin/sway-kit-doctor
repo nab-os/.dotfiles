@@ -47,6 +47,9 @@ n_out=$(echo "$outputs" | jq '[.[] | select(.active and (.name | startswith("HEA
 n_bar=$(jq '[.[] | select(.output | type == "string")] | length' "${XDG_RUNTIME_DIR:-/tmp}/sway-kit-waybar.json" 2>/dev/null || echo 0)
 check "the bar is running, one per screen ($n_bar bars, $n_out screens)" "pgrep -x waybar && [ '$n_bar' = '$n_out' ]" \
     "pkill -x waybar   (its wrapper restarts it; no wrapper: swaymsg exec ~/.local/bin/sway-kit-waybar)"
+check "the window overview waits ready (Super opens it at once)" \
+    "kill -0 \"\$(cat \"\${XDG_RUNTIME_DIR:-/tmp}/sway-kit-overview-server.pid\" 2>/dev/null)\" 2>/dev/null" \
+    "swaymsg exec '~/.local/bin/sway-kit-overview serve'   (without it Super still works, just slower)"
 check "the dock is running" "pgrep -f '^/usr/bin/python3 -I $HOME/.local/bin/sway-kit-dock'" "swaymsg exec ~/.local/bin/sway-kit-dock"
 check "the notification centre is running" "pgrep -x swaync" "swaymsg exec 'swaync -c ~/.config/swaync/sway-kit.json -s ~/.config/swaync/sway-kit.css'"
 

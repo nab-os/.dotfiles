@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Window overview, like GNOME's Activities:  sway-kit-overview [watch]
+"""Window overview, like GNOME's Activities:  sway-kit-overview [watch|serve]
 
 Super+Tab: every open window as a thumbnail, in workspace order, on the focused screen.
   click / Enter   go to that window          middle-click   close it
@@ -36,7 +36,7 @@ try:
 except (ImportError, ValueError):
     DesktopAppInfo = Gio.DesktopAppInfo
 
-RUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+RUN = os.environ.get("SWAY_KIT_OVERVIEW_DIR") or os.environ.get("XDG_RUNTIME_DIR", "/tmp")   # (other dir: tests)
 CACHE = os.path.join(RUN, "sway-kit-overview")
 PIDFILE = os.path.join(RUN, "sway-kit-overview.pid")
 GRAB_SCALE = 0.5            # screens are grabbed at half size, then cropped per window
@@ -481,7 +481,11 @@ class Overview(Gtk.Window):
         self.quit()
 
     def quit(self):
-        Gtk.main_quit()
+        on_close(self)
+
+
+def on_close(win):                  # replaced by the server: it keeps running, only the window goes
+    Gtk.main_quit()
 
 
 def focused_monitor(tree):
@@ -496,28 +500,90 @@ def focused_monitor(tree):
     return None
 
 
+SERVER = os.path.join(RUN, "sway-kit-overview-server.pid")
+
+
+def prepare():
+    """The windows, with pictures for any visible one the watcher has not seen yet."""
+    tree = sway_json("-t", "get_tree")
+    wins = windows(tree) if tree else []
+    # The watcher keeps every window's picture current (focus, title changes): grabbing the
+    # screens again here cost ~140 ms of the opening. Only windows it has not seen yet.
+    missing = [w for w in wins if w["visible"] and not os.path.exists(os.path.join(CACHE, f"{w['id']}.png"))]
+    if missing:
+        capture(missing)
+    prune(wins)
+    return tree, wins
+
+
+def add_css():
+    provider = Gtk.CssProvider()
+    provider.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
+                                             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+
+def serve():
+    """Waits hidden (started with sway); SIGUSR1 shows the overview, again hides it. Showing then
+    costs no program start: Super and Super+Tab send the signal (see toggle)."""
+    global on_close
+    with open(SERVER, "w") as f:
+        f.write(str(os.getpid()))
+    add_css()
+    state = {"win": None}
+
+    def close(win):
+        win.destroy()
+        state["win"] = None
+        try:
+            os.remove(PIDFILE)                   # the watcher may picture windows again
+        except OSError:
+            pass
+    on_close = close
+
+    def toggle():
+        if state["win"] is not None:
+            close(state["win"])
+            return
+        with open(PIDFILE, "w") as f:            # tells the watcher not to picture the overview
+            f.write(str(os.getpid()))
+        tree, wins = prepare()
+        state["win"] = Overview(wins, focused_monitor(tree))
+
+    # Only schedule it from the signal: building a layer-shell window right inside the signal
+    # handler froze (gtk-layer-shell's round trip to sway never returned).
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: (GLib.idle_add(lambda: (toggle(), False)[1]), True)[1])
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (Gtk.main_quit(), False)[1])
+    try:
+        Gtk.main()
+    finally:
+        for f in (SERVER, PIDFILE):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "watch":
         watch()
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "serve":
+        serve()
+        return
+    try:                                         # a server is running: let it show / hide
+        os.kill(int(open(SERVER).read()), signal.SIGUSR1)
+        return
+    except (OSError, ValueError):
+        pass
     if overview_open():                          # Super+Tab again closes it
         os.kill(int(open(PIDFILE).read()), signal.SIGTERM)
         return
     with open(PIDFILE, "w") as f:
         f.write(str(os.getpid()))
     try:
-        tree = sway_json("-t", "get_tree")
-        wins = windows(tree) if tree else []
-        # The watcher keeps every window's picture current (focus, title changes): grabbing the
-        # screens again here cost ~140 ms of the opening. Only windows it has not seen yet.
-        missing = [w for w in wins if w["visible"] and not os.path.exists(os.path.join(CACHE, f"{w['id']}.png"))]
-        if missing:
-            capture(missing)
-        prune(wins)
-        provider = Gtk.CssProvider()
-        provider.load_from_data(CSS)
-        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
-                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        tree, wins = prepare()
+        add_css()
         signal.signal(signal.SIGTERM, lambda *_: Gtk.main_quit())
         Overview(wins, focused_monitor(tree))
         Gtk.main()
