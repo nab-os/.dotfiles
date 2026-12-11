@@ -308,9 +308,9 @@
             "custom/close"
         ]
     },
-    "custom/claude-sudo": {
-        "exec": "[ -x ~/.local/bin/claude-sudo-panel ] && ~/.local/bin/claude-sudo-panel status",
-        "return-type": "json",
+    "image#claude-sudo": {
+        "exec": "[ -x ~/.local/bin/claude-sudo-panel ] && ~/.local/bin/claude-sudo-panel icon",
+        "size": 16,
         "interval": 30,
         "signal": 10,
         "on-click": "~/.local/bin/sway-kit-here ~/.local/bin/claude-sudo-panel"
@@ -355,7 +355,7 @@
         "modules": [
             "privacy",
             "tray",
-            "custom/claude-sudo",
+            "image#claude-sudo",
             "idle_inhibitor",
             "custom/display",
             "custom/lights",
