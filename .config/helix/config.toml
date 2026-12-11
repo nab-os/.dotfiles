@@ -1,4 +1,4 @@
-theme = "my_theme"
+theme = "catppuccin_mocha"
 
 [editor]
 line-number = "relative"
@@ -64,3 +64,6 @@ l = "change_selection"
 C-n = "goto_next_paragraph"
 C-p = "goto_prev_paragraph"
 A-r = "replace"
+
+[keys.normal.space]
+q = ":buffer-close"
