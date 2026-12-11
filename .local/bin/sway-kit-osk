@@ -3,7 +3,6 @@
 #   sway-kit-osk toggle   show / hide it (on the screen you are on)
 #   sway-kit-osk status   JSON for waybar's custom/osk (mauve while shown)
 #   sway-kit-osk login    from the sway config: starts it hidden, so showing is instant
-#   sway-kit-osk ipad     from sway-kit-ipad: stops it before iPad mode adds its own seat
 # wvkbd types the characters on its keys whatever your layout (it has no bépo layout of its
 # own). It does not pop up by itself in text fields: the icon shows it. (Squeekboard did, but
 # always opened on the TV, the first screen sway lists.)
@@ -13,28 +12,25 @@ SIGNAL=12
 pid() { pgrep -x wvkbd-mobintl | head -1; }
 refresh() { pkill -RTMIN+$SIGNAL -x waybar; }
 
-# wvkbd's virtual keyboard goes on a seat: the iPad mode's leftover seat ("ipad", until you log
-# out) would swallow your keyboard, so never start while another seat exists.
-other_seat() { swaymsg -t get_seats | jq -e 'map(select(.name != "seat0")) | length > 0' >/dev/null; }
-
 start() {   # start [--hidden]
-    if other_seat; then
-        notify-send -a "On-screen keyboard" -i input-keyboard "On-screen keyboard unavailable" \
-            "The iPad seat is still there (it stays until you log out). Log out and back in to use it."
-        return 1
-    fi
     # Catppuccin Mocha
     setsid wvkbd-mobintl "$@" -L 300 -H 320 -R 10 --fn "Inter 15" \
         --bg 11111b --fg 313244 --fg-sp 45475a --press cba6f7 --press-sp cba6f7 \
         --swipe b4befe --swipe-sp b4befe --text cdd6f4 --text-sp cdd6f4 >/dev/null 2>&1 </dev/null &
-    sleep 0.3
+    # wvkbd puts its virtual keyboard on the last seat sway announces, the iPad's (it exists from
+    # login): its keys would go nowhere. Move it to your seat once it is there.
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        swaymsg -t get_inputs | jq -e 'any(.[]; .identifier == "0:0:wlr_virtual_keyboard_v1")' >/dev/null && break
+        sleep 0.1
+    done
+    swaymsg 'seat seat0 attach "0:0:wlr_virtual_keyboard_v1"' >/dev/null
 }
 
 case ${1:-status} in
     toggle)
         p=$(pid)
         if [ -z "$p" ]; then
-            start && : > "$shown"                         # not running yet: start shown
+            start; : > "$shown"                           # not running yet: start shown
         elif [ -e "$shown" ]; then
             kill -USR1 "$p"; rm -f "$shown"               # hide
         else
@@ -43,8 +39,6 @@ case ${1:-status} in
         refresh ;;
     login)
         rm -f "$shown"; [ -n "$(pid)" ] || start --hidden ;;
-    ipad)
-        p=$(pid); [ -n "$p" ] && { kill "$p"; rm -f "$shown"; refresh; } ;;
     status)
         if [ -n "$(pid)" ] && [ -e "$shown" ]; then
             printf '{"text": "\\uf25a", "class": "on", "tooltip": "On-screen keyboard: shown\\nclick: hide"}\n'
