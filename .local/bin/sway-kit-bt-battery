@@ -1,0 +1,50 @@
+#!/usr/bin/python3 -I
+"""Low-battery warnings for Bluetooth devices (like GNOME's Bluetooth Battery Meter).
+
+Every 5 minutes, reads the battery of connected devices from BlueZ and notifies once per
+device at 15 % or less; it warns again only after the device went back above 20 %.
+0 % is taken as "no reading" (many devices report 0 when they can't measure, e.g. on USB).
+Started by the sway config. Headsets that only report over HFP may need BlueZ's
+`Experimental = true` in /etc/bluetooth/main.conf.
+"""
+import json
+import subprocess
+import time
+
+LOW, RESET, EVERY = 15, 20, 300
+
+
+def devices():
+    out = subprocess.run(["busctl", "--system", "--json=short", "call", "org.bluez", "/",
+                          "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"],
+                         capture_output=True, text=True).stdout
+    try:
+        objects = json.loads(out)["data"][0]
+    except (ValueError, KeyError, IndexError):
+        return []
+    found = []
+    for path, ifaces in objects.items():
+        dev, bat = ifaces.get("org.bluez.Device1"), ifaces.get("org.bluez.Battery1")
+        if dev and bat and dev.get("Connected", {}).get("data"):
+            found.append((path, (dev.get("Alias") or dev.get("Name") or {}).get("data", "Device"),
+                          bat.get("Percentage", {}).get("data")))
+    return found
+
+
+def main():
+    warned = set()
+    while True:
+        for path, name, pct in devices():
+            if not isinstance(pct, int) or pct == 0:
+                continue
+            if pct <= LOW and path not in warned:
+                warned.add(path)
+                subprocess.run(["notify-send", "-a", "Bluetooth", "-u", "critical", "-i", "battery-low-symbolic",
+                                f"{name}: battery low", f"{pct}% left"])
+            elif pct > RESET:
+                warned.discard(path)
+        time.sleep(EVERY)
+
+
+if __name__ == "__main__":
+    main()

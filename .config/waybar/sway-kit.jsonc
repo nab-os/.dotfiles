@@ -113,9 +113,11 @@
         "mpris"
     ],
     "modules-center": [
-        "clock"
+        "clock",
+        "custom/agenda"
     ],
     "modules-right": [
+        "privacy",
         "tray",
         "idle_inhibitor",
         "custom/display",
@@ -326,5 +328,30 @@
         "on-click-right": "~/.local/bin/sway-kit-lights off",
         "on-scroll-up": "~/.local/bin/sway-kit-lights dim up",
         "on-scroll-down": "~/.local/bin/sway-kit-lights dim down"
+    },
+    "privacy": {
+        "icon-spacing": 6,
+        "icon-size": 14,
+        "transition-duration": 200,
+        "modules": [
+            {
+                "type": "audio-in",
+                "tooltip": true,
+                "tooltip-icon-size": 22
+            },
+            {
+                "type": "screenshare",
+                "tooltip": true,
+                "tooltip-icon-size": 22
+            }
+        ]
+    },
+    "custom/agenda": {
+        "exec": "~/.local/bin/sway-kit-agenda status",
+        "return-type": "json",
+        "interval": 60,
+        "signal": 9,
+        "on-click": "~/.local/bin/sway-kit-agenda open",
+        "on-click-right": "~/.local/bin/sway-kit-agenda sync"
     }
 }

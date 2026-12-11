@@ -81,3 +81,8 @@ window#waybar.empty #window { padding: 0; }
 #mpris.playing { color: @mauve; }
 #custom-lights { color: @overlay0; }
 #custom-lights.on { color: @yellow; }
+/* Privacy: shown only while the mic is recording (red) or the screen is shared (peach) */
+#privacy { padding: 0 6px 0 9px; }
+#privacy-item.audio-in { color: @red; }
+#privacy-item.screenshare { color: @peach; }
+#custom-agenda { color: @mauve; padding: 0 14px 0 0; }

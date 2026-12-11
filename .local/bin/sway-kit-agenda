@@ -1,0 +1,59 @@
+#!/usr/bin/python3 -I
+"""Next calendar event beside the clock (khal, fed by vdirsyncer from Nextcloud).
+
+  sway-kit-agenda status   JSON for waybar's custom/agenda: the next event in the next 12 h
+                           (hidden when there is none), tooltip: the next 7 days
+  sway-kit-agenda open     khal's calendar in a terminal
+  sway-kit-agenda sync     sync now (vdirsyncer), then refresh the bar
+Shows nothing until khal has calendars (see ~/.config/vdirsyncer/config).
+"""
+import json
+import subprocess
+import sys
+
+CAL = chr(0xf073)
+
+
+def khal(*args):
+    p = subprocess.run(["khal", *args], capture_output=True, text=True)
+    return p.stdout if p.returncode == 0 else ""
+
+
+def esc(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def status():
+    if not khal("printcalendars").strip():
+        print(json.dumps({"text": "", "class": "none"}))
+        return
+    soon = khal("list", "--format", "{start-time}\t{all-day}\t{title}", "--day-format", "", "now", "12h")
+    nxt = next((l.split("\t") for l in soon.splitlines()
+                if l.count("\t") >= 2 and l.split("\t")[1] != "True"), None)
+    week = khal("list", "--format", "{start-end-time-style}  {title}",
+                "--day-format", "\x1e{name} {date}", "today", "7d")
+    lines = []
+    for l in (l for l in week.splitlines() if l.strip()):
+        lines.append(f"<b>{esc(l[1:])}</b>" if l.startswith("\x1e") else "   " + esc(l))
+    tip = "\n".join(lines) or "Nothing in the next 7 days"
+    tip += "\nclick: calendar · right-click: sync now"
+    if nxt:
+        title = nxt[2] if len(nxt[2]) <= 28 else nxt[2][:27] + "…"
+        print(json.dumps({"text": f"{CAL} {nxt[0]} {title}", "class": "soon", "tooltip": tip}))
+    else:
+        print(json.dumps({"text": "", "class": "free", "tooltip": tip}))
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+    if cmd == "open":
+        subprocess.Popen(["wezterm", "start", "--class", "khal", "--", "ikhal"])
+    elif cmd == "sync":
+        subprocess.run(["vdirsyncer", "sync"], capture_output=True)
+        subprocess.run(["pkill", "-RTMIN+9", "-x", "waybar"])
+    else:
+        status()
+
+
+if __name__ == "__main__":
+    main()

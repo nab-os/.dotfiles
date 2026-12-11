@@ -1,0 +1,87 @@
+#!/usr/bin/python3 -I
+"""Game mode: while a game is fullscreen, notifications stay quiet (Do Not Disturb) and Feral
+gamemode boosts the game's process (CPU governor, scheduling). Leaving fullscreen or closing
+the game undoes exactly what was changed. (The screen never locks during fullscreen and the
+animated wallpaper pauses by themselves.)
+
+A game is a fullscreen window whose app_id/class matches one of the patterns below or one per
+line in ~/.config/sway-kit/games (regular expressions, case-insensitive). Started by sway.
+"""
+import json
+import os
+import re
+import subprocess
+
+PATTERNS = [r"^steam_app_\d+", r"^gamescope$", r"minecraft", r"^org\.prismlauncher", r"\.exe$",
+            r"^lutris", r"^heroic", r"retroarch", r"eden", r"azahar", r"melonds", r"^steam_proton"]
+EXTRA = os.path.expanduser("~/.config/sway-kit/games")
+
+
+def run(*args):
+    return subprocess.run(args, capture_output=True, text=True).stdout.strip()
+
+
+def patterns():
+    pats = list(PATTERNS)
+    try:
+        pats += [l.strip() for l in open(EXTRA) if l.strip() and not l.startswith("#")]
+    except OSError:
+        pass
+    return [re.compile(p, re.I) for p in pats]
+
+
+def sway_events(kinds):
+    proc = subprocess.Popen(["swaymsg", "-r", "-t", "subscribe", "-m", json.dumps(kinds)],
+                            stdout=subprocess.PIPE, text=True)
+    decoder, buf = json.JSONDecoder(), ""
+    for line in proc.stdout:
+        buf += line
+        while buf.strip():
+            try:
+                event, end = decoder.raw_decode(buf.lstrip())
+            except ValueError:
+                break
+            buf = buf.lstrip()[end:]
+            yield event
+
+
+def fullscreen_game(pats):
+    try:
+        tree = json.loads(run("swaymsg", "-t", "get_tree"))
+    except ValueError:
+        return None
+    stack = [tree]
+    while stack:
+        n = stack.pop()
+        if n.get("pid") and n.get("fullscreen_mode") and n.get("visible"):
+            ident = " ".join(filter(None, [n.get("app_id"), (n.get("window_properties") or {}).get("class")]))
+            if any(p.search(ident) for p in pats):
+                return n["pid"], ident
+        stack += n.get("nodes", []) + n.get("floating_nodes", [])
+    return None
+
+
+def main():
+    pats, state = patterns(), None   # state: (pid, dnd_was_on, gamemode_requested)
+    for _ in sway_events(["window", "workspace"]):
+        game = fullscreen_game(pats)
+        if game and not state:
+            pid, ident = game
+            dnd_was_on = run("swaync-client", "-D") == "true"
+            if not dnd_was_on:
+                run("swaync-client", "-dn")
+            requested = "inactive" in run("gamemoded", f"-s{pid}").lower()
+            if requested:
+                run("gamemoded", f"-r{pid}")
+            state = (pid, dnd_was_on, requested)
+        elif not game and state:
+            pid, dnd_was_on, requested = state
+            if not dnd_was_on:
+                run("swaync-client", "-df")
+            if requested and os.path.exists(f"/proc/{pid}") and "inactive" not in run("gamemoded", f"-s{pid}").lower():
+                run("gamemoded", f"-r{pid}")
+            state = None
+
+
+if __name__ == "__main__":
+    main()

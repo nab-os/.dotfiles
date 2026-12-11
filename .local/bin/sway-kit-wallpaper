@@ -1,0 +1,15 @@
+#!/bin/sh
+# Animated wallpaper (like GNOME's Hanabi): the video named in ~/.config/sway-kit/wallpaper
+# (one line, a path) loops on every screen with mpvpaper, silent, GPU-decoded. It pauses
+# whenever it can't be seen (windows over it, or a fullscreen window), so it costs nothing
+# while you work or play. No file or no video: the static wallpaper stays.
+#   sway-kit-wallpaper            start (from the sway config)
+#   sway-kit-wallpaper restart    after changing the video
+conf=$HOME/.config/sway-kit/wallpaper
+[ "${1:-}" = restart ] && pkill -x mpvpaper
+video=$(head -n1 "$conf" 2>/dev/null)
+case $video in "~/"*) video=$HOME/${video#\~/} ;; esac
+[ -f "$video" ] || exit 0
+command -v mpvpaper >/dev/null || exit 0
+pgrep -x mpvpaper >/dev/null && exit 0
+exec mpvpaper -p -a FULL -o "no-audio loop hwdec=auto panscan=1.0 profile=fast" '*' "$video"
