@@ -34,6 +34,8 @@ ICON_SIZE = 36
 GRID = ("pkill -x rofi || rofi -show apps -modi apps:$HOME/.local/bin/sway-kit-apps"
         " -theme ~/.config/rofi/sway-kit-drawer.rasi")
 NOT_A_NAME = {"flatpak", "env", "sh", "bash", "snap", "python3", "gio", "gjs"}
+# Helper windows that are not apps you switch to (the screen-mirror copy…)
+HIDDEN = {"at.yrlf.wl_mirror"}
 
 CSS = b"""
 window.sway-kit-dock { background: transparent; }
@@ -355,6 +357,8 @@ class Owner:
                                   "ident": app_id, "fav": True, "windows": []}
                 entries.append(by_key[app_id])
         for win in open_windows():
+            if win["app_id"] in HIDDEN or win["cls"] in HIDDEN:
+                continue
             app = self.apps.for_window(win)
             ident = win["app_id"] or win["cls"] or "window"
             key = app.get_id() if app else "window:" + ident
