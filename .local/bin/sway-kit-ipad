@@ -51,10 +51,15 @@ on)
     # swaync's cgroup and die whenever swaync restarts.
     systemctl --user stop sway-kit-weylus.service 2>/dev/null
     systemd-run --user --quiet --collect --unit=sway-kit-weylus "$W/start-weylus-ipad.sh"
+    # Keep your own seat's focus (and so every menu and panel) off the iPad screen
+    sock=${SWAYSOCK:-$(ls "${XDG_RUNTIME_DIR:-/tmp}"/sway-ipc.*.sock 2>/dev/null | head -1)}
+    systemctl --user stop sway-kit-seat-guard.service 2>/dev/null
+    systemd-run --user --quiet --collect --unit=sway-kit-seat-guard --setenv=SWAYSOCK="$sock" \
+        "$HOME/.local/bin/sway-kit-seat-guard"
     ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1) }')
     note "Ready: on the iPad open http://${ip:-this-laptop}:1701 (code $(cat "$W/access-code"))" ;;
 off)
-    systemctl --user stop sway-kit-weylus.service 2>/dev/null
+    systemctl --user stop sway-kit-weylus.service sway-kit-seat-guard.service 2>/dev/null
     pkill -f '[w]eylus --no-gui --wayland-support'
     if [ -f "$state" ]; then
         swaymsg "output $(cat "$state") unplug" >/dev/null 2>&1

@@ -1,0 +1,81 @@
+#!/usr/bin/python3 -I
+"""Keeps your own seat (seat0) off the iPad's virtual screens (HEADLESS-n) while iPad mode is on.
+
+Sway opens panels with no screen of their own (notification centre, rofi menus, Wi-Fi and
+Bluetooth panels, power menu) on the screen your seat has focused, and no mouse can reach a
+virtual screen: if seat0's focus lands there (a dock or switcher click on an iPad window, a
+new screen being set up…), focus and pointer go straight back to the last real screen used.
+Commands sent over IPC act on seat0, so the iPad's own seat is never touched.
+Started and stopped by sway-kit-ipad on/off.
+"""
+import json
+import subprocess
+
+
+def sway(*args):
+    return subprocess.run(["swaymsg", *args], capture_output=True, text=True).stdout
+
+
+def sway_json(*args):
+    try:
+        return json.loads(sway(*args))
+    except ValueError:
+        return None
+
+
+def sway_events(kinds):
+    proc = subprocess.Popen(["swaymsg", "-r", "-t", "subscribe", "-m", json.dumps(kinds)],
+                            stdout=subprocess.PIPE, text=True)
+    decoder, buf = json.JSONDecoder(), ""
+    for line in proc.stdout:
+        buf += line
+        while buf.strip():
+            try:
+                event, end = decoder.raw_decode(buf.lstrip())
+            except ValueError:
+                break
+            buf = buf.lstrip()[end:]
+            yield event
+
+
+def output_of(tree, node_id):
+    """Name of the output holding node_id."""
+    for output in tree.get("nodes", []):
+        stack = [output]
+        while stack:
+            node = stack.pop()
+            if node.get("id") == node_id:
+                return output.get("name")
+            stack += node.get("nodes", []) + node.get("floating_nodes", [])
+    return None
+
+
+def check(last_good):
+    seats = sway_json("-t", "get_seats") or []
+    seat0 = next((s for s in seats if s.get("name") == "seat0"), None)
+    tree = sway_json("-t", "get_tree")
+    if not seat0 or not tree:
+        return last_good
+    here = output_of(tree, seat0.get("focus"))
+    if here and not here.startswith("HEADLESS") and here != "__i3":
+        return here
+    if here and here.startswith("HEADLESS"):
+        outputs = [o for o in (sway_json("-t", "get_outputs") or [])
+                   if o.get("active") and not o["name"].startswith("HEADLESS")]
+        target = next((o for o in outputs if o["name"] == last_good), outputs[0] if outputs else None)
+        if target:
+            r = target["rect"]
+            sway("focus output " + target["name"])
+            sway(f"seat seat0 cursor set {r['x'] + r['width'] // 2} {r['y'] + r['height'] // 2}")
+            return target["name"]
+    return last_good
+
+
+def main():
+    last_good = check(None)
+    for _ in sway_events(["workspace", "window", "output"]):
+        last_good = check(last_good)
+
+
+if __name__ == "__main__":
+    main()
