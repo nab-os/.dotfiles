@@ -17,4 +17,4 @@ case $video in "~/"*) video=$HOME/${video#\~/} ;; esac
 [ -f "$video" ] || exit 0
 command -v mpvpaper >/dev/null || exit 0
 pgrep -x mpvpaper >/dev/null && exit 0
-exec mpvpaper -l bottom -p -o "no-audio loop hwdec=auto panscan=1.0 profile=fast" '*' "$video"
+exec mpvpaper -l bottom -p -o "config=no load-scripts=no osc=no osd-level=0 no-audio loop hwdec=auto panscan=1.0 profile=fast" '*' "$video"
