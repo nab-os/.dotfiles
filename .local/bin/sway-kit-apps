@@ -1,0 +1,128 @@
+#!/usr/bin/python3 -I
+"""Rofi script mode for the app menu and app grid: favourites first (★), then every app.
+
+Right-click an app (or Alt+P) to add or remove it from the favourites. Favourites are
+GNOME's own list (org.gnome.shell favorite-apps, the Ubuntu dock), so they are shared
+between GNOME and sway. Set SWAY_KIT_FAVOURITES_FILE to use a plain file instead.
+
+Used as:  rofi -show apps -modi "apps:$HOME/.local/bin/sway-kit-apps" -theme ...
+"""
+import os
+import shlex
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio  # noqa: E402
+
+try:  # GLib 2.86+: desktop entries live in GioUnix
+    gi.require_version("GioUnix", "2.0")
+    from gi.repository import GioUnix  # noqa: E402
+    DesktopAppInfo = GioUnix.DesktopAppInfo
+except (ImportError, ValueError):
+    DesktopAppInfo = Gio.DesktopAppInfo
+
+STAR = "★ "
+
+
+def load_favourites():
+    path = os.environ.get("SWAY_KIT_FAVOURITES_FILE")
+    if path:
+        try:
+            return [l.strip() for l in open(path) if l.strip()]
+        except FileNotFoundError:
+            return []
+    return list(Gio.Settings.new("org.gnome.shell").get_strv("favorite-apps"))
+
+
+def save_favourites(favs):
+    path = os.environ.get("SWAY_KIT_FAVOURITES_FILE")
+    if path:
+        with open(path, "w") as f:
+            f.write("".join(a + "\n" for a in favs))
+        return
+    settings = Gio.Settings.new("org.gnome.shell")
+    settings.set_strv("favorite-apps", favs)
+    Gio.Settings.sync()
+
+
+def icon_name(app):
+    icon = app.get_icon()
+    if isinstance(icon, Gio.ThemedIcon):
+        names = icon.get_names()
+        return names[0] if names else ""
+    if isinstance(icon, Gio.FileIcon):
+        return icon.get_file().get_path() or ""
+    return ""
+
+
+def clean(text):
+    # rofi row fields are separated by \0 and \x1f, lines by \n
+    return " ".join((text or "").replace("\0", " ").replace("\x1f", " ").split())
+
+
+def apps():
+    found = {}
+    for app in Gio.AppInfo.get_all():
+        if app.should_show() and app.get_id():
+            found[app.get_id()] = app
+    return found
+
+
+def print_menu():
+    found = apps()
+    favs = [a for a in load_favourites() if a in found]
+    rest = sorted((a for a in found if a not in favs), key=lambda a: found[a].get_display_name().casefold())
+    out = sys.stdout
+    out.write("\0prompt\x1fApps\n")
+    out.write("\0use-hot-keys\x1ftrue\n")
+    out.write("\0no-custom\x1ftrue\n")
+    out.write("\0keep-selection\x1ftrue\n")
+    out.write("\0keep-filter\x1ftrue\n")
+    if favs:
+        out.write("\0active\x1f" + ",".join(str(i) for i in range(len(favs))) + "\n")
+    for app_id in favs + rest:
+        app = found[app_id]
+        name = clean(app.get_display_name())
+        meta = clean(" ".join(filter(None, [
+            app.get_generic_name() if hasattr(app, "get_generic_name") else "",
+            " ".join(app.get_keywords() or []) if hasattr(app, "get_keywords") else "",
+            app.get_executable() or "",
+        ])))
+        label = (STAR + name) if app_id in favs else name
+        out.write(f"{label}\0icon\x1f{icon_name(app)}\x1finfo\x1f{app_id}\x1fmeta\x1f{meta}\n")
+
+
+def launch(app_id):
+    app = DesktopAppInfo.new(app_id)
+    if app is None or not app.get_filename():
+        return
+    # Start it through sway so it does not belong to rofi
+    subprocess.Popen(["swaymsg", "exec", "gio launch " + shlex.quote(app.get_filename())],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def toggle_favourite(app_id):
+    favs = load_favourites()
+    if app_id in favs:
+        favs.remove(app_id)
+    else:
+        favs.append(app_id)
+    save_favourites(favs)
+
+
+def main():
+    retv = os.environ.get("ROFI_RETV", "0")
+    app_id = os.environ.get("ROFI_INFO", "")
+    if retv == "1" and app_id:          # chosen: start it, rofi closes
+        launch(app_id)
+        return
+    if retv == "10" and app_id:         # kb-custom-1 (right-click / Alt+P): pin or unpin
+        toggle_favourite(app_id)
+    print_menu()
+
+
+if __name__ == "__main__":
+    main()

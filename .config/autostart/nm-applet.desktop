@@ -1,0 +1,7 @@
+[Desktop Entry]
+# sway-kit: hides nm-applet's tray icon in sway; the bar's Wi-Fi icon and panel replace it.
+# Overrides /etc/xdg/autostart/nm-applet.desktop, which only skips KDE and GNOME.
+Type=Application
+Name=Network
+Exec=nm-applet
+NotShowIn=KDE;GNOME;sway;

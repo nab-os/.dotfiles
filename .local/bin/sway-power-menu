@@ -1,0 +1,14 @@
+#!/bin/sh
+# Ctrl+Alt+Delete / Super+Shift+E / power button in the bar: lock, log out, suspend, restart, power off.
+if command -v wlogout >/dev/null 2>&1; then
+    pkill -x wlogout && exit 0   # pressing it again closes it
+    exec wlogout -l "$HOME/.config/wlogout/sway-kit-layout" -C "$HOME/.config/wlogout/sway-kit.css" -b 6 -T 380 -B 380
+fi
+choice=$(printf 'Lock\nLog out\nSuspend\nRestart\nPower off\n' | ~/.local/bin/sway-kit-dmenu Power) || exit 0
+case $choice in
+    Lock) loginctl lock-session ;;
+    "Log out") swaymsg exit ;;
+    Suspend) systemctl suspend ;;
+    Restart) systemctl reboot ;;
+    "Power off") systemctl poweroff ;;
+esac

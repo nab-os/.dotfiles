@@ -1,0 +1,44 @@
+/* Catppuccin Mocha on top of swaync's own style */
+@import url("file:///etc/xdg/swaync/style.css");
+
+:root {
+    --cc-bg: rgba(30, 30, 46, 0.96);
+    --noti-border-color: #313244;
+    --noti-bg: 30, 30, 46;
+    --noti-bg-alpha: 0.96;
+    --noti-bg-darker: #181825;
+    --noti-bg-hover: #313244;
+    --noti-bg-focus: rgba(69, 71, 90, 0.8);
+    --noti-close-bg: #45475a;
+    --noti-close-bg-hover: #585b70;
+    --text-color: #cdd6f4;
+    --text-color-disabled: #6c7086;
+    --bg-selected: #cba6f7;
+    --border-radius: 14px;
+    --font-size-body: 13px;
+    --font-size-summary: 14px;
+}
+* { font-family: "Inter", "FontAwesome", sans-serif; }
+.control-center { border: 1px solid #45475a; border-radius: 16px; }
+.widget-title > label { font-size: 16px; font-weight: 600; }
+.widget-title > button { background: #313244; color: #cdd6f4; border-radius: 10px; }
+.widget-title > button:hover { background: #f38ba8; color: #1e1e2e; }
+.widget-dnd switch:checked { background: #cba6f7; }
+.widget-buttons-grid flowboxchild > button {
+    background: #313244; color: #cdd6f4; border-radius: 12px; min-height: 44px; font-size: 12px;
+}
+.widget-buttons-grid flowboxchild > button:hover { background: #45475a; }
+.widget-buttons-grid flowboxchild > button.toggle:checked,
+.widget-buttons-grid flowboxchild > button.active { background: #cba6f7; color: #1e1e2e; }
+.widget-volume, .widget-backlight { background: #181825; border-radius: 12px; margin: 4px 8px; padding: 4px 10px; }
+.widget-volume label, .widget-backlight label { color: #cba6f7; font-size: 16px; }
+.widget-mpris { border-radius: 12px; }
+
+/* Dimmed backdrop behind the control centre: its window covers the screen and a click on
+   the backdrop closes it. Needs the .blank-window class to beat swaync's own transparent rule. */
+.blank-window { background: rgba(17, 17, 27, 0.6); }
+
+/* Sliders in Mocha mauve instead of the GTK theme's accent */
+.widget-volume scale trough, .widget-backlight scale trough { background: #313244; }
+.widget-volume scale trough highlight, .widget-backlight scale trough highlight { background: #cba6f7; }
+.widget-volume scale trough slider, .widget-backlight scale trough slider { background: #cdd6f4; }

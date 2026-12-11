@@ -1,0 +1,72 @@
+/* Floating islands, Catppuccin Mocha */
+@define-color base     #1e1e2e;
+@define-color surface0 #313244;
+@define-color surface1 #45475a;
+@define-color overlay0 #6c7086;
+@define-color subtext0 #a6adc8;
+@define-color text     #cdd6f4;
+@define-color mauve    #cba6f7;
+@define-color blue     #89b4fa;
+@define-color teal     #94e2d5;
+@define-color green    #a6e3a1;
+@define-color yellow   #f9e2af;
+@define-color peach    #fab387;
+@define-color red      #f38ba8;
+
+* {
+    font-family: "Inter", "FontAwesome", sans-serif;
+    font-size: 13px;
+    min-height: 0;
+    border: none;
+    border-radius: 0;
+}
+window#waybar { background: transparent; color: @text; }
+
+.modules-left, .modules-center, .modules-right {
+    background: alpha(@base, 0.92);
+    border: 1px solid @surface0;
+    border-radius: 14px;
+    padding: 0 6px;
+}
+
+#custom-launcher { color: @mauve; font-size: 16px; padding: 0 12px 0 10px; }
+#workspaces button {
+    color: @overlay0;
+    background: transparent;
+    padding: 0 9px;
+    margin: 5px 2px;
+    border-radius: 10px;
+}
+#workspaces button:hover { background: @surface0; color: @text; box-shadow: none; text-shadow: none; }
+#workspaces button.focused { background: @mauve; color: @base; }
+#workspaces button.urgent { background: @red; color: @base; }
+#mode { background: @peach; color: @base; border-radius: 10px; margin: 5px 4px; padding: 0 10px; }
+#scratchpad { color: @overlay0; padding: 0 8px; }
+
+#clock { font-weight: 600; padding: 0 14px; }
+
+#tray, #custom-display, #language, #idle_inhibitor, #backlight, #pulseaudio, #bluetooth,
+#network, #battery, #custom-notification, #custom-power { padding: 0 9px; }
+#language { color: @overlay0; }
+#idle_inhibitor.activated { color: @peach; }
+#backlight { color: @yellow; }
+#pulseaudio { color: @blue; }
+#pulseaudio.muted { color: @overlay0; }
+#network { color: @teal; }
+#network.disconnected { color: @red; }
+#battery { color: @green; }
+#battery.warning:not(.charging) { color: @yellow; }
+#battery.critical:not(.charging) { color: @red; }
+#custom-notification { color: @mauve; }
+#custom-power { color: @red; padding-right: 12px; }
+
+tooltip { background: @base; border: 1px solid @mauve; border-radius: 10px; }
+tooltip label { color: @text; }
+
+#window { color: @subtext0; padding: 0 6px 0 10px; }
+window#waybar.empty #window { padding: 0; }
+#custom-close { color: @overlay0; padding: 0 10px; }
+#custom-close:hover { color: @red; }
+#bluetooth { color: @blue; }
+#bluetooth.off, #bluetooth.disabled { color: @overlay0; }
+

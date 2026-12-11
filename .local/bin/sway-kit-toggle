@@ -1,0 +1,25 @@
+#!/bin/sh
+# Control-centre toggles: sway-kit-toggle wifi|bluetooth|nightlight|ipad [status]
+# swaync passes the wanted state in SWAYNC_TOGGLE_STATE; "status" prints true or false.
+# (Kept out of the swaync JSON: swaync re-quotes commands and breaks inner double quotes.)
+what=${1:-}
+action=${2:-set}
+wanted_on() { [ "${SWAYNC_TOGGLE_STATE:-}" = true ]; }
+yes_no() { if "$@"; then echo true; else echo false; fi; }
+case "$what/$action" in
+    wifi/status)       yes_no sh -c '[ "$(nmcli radio wifi)" = enabled ]' ;;
+    wifi/set)          if wanted_on; then nmcli radio wifi on; else nmcli radio wifi off; fi ;;
+    bluetooth/status)  yes_no sh -c 'bluetoothctl show | grep -q "Powered: yes"' ;;
+    bluetooth/set)     if wanted_on; then rfkill unblock bluetooth 2>/dev/null; bluetoothctl power on
+                       else bluetoothctl power off; fi ;;
+    nightlight/status) yes_no pgrep -x gammastep ;;
+    nightlight/set)    # warm colours from sunset to sunrise: your ~/.config/gammastep/config.ini
+                       # (location, temperatures), else France with mild defaults
+                       if wanted_on; then
+                           if [ -f "$HOME/.config/gammastep/config.ini" ]; then setsid -f gammastep >/dev/null 2>&1
+                           else setsid -f gammastep -l 48.85:2.34 -t 6500:4000 >/dev/null 2>&1; fi
+                       else pkill -x gammastep; fi ;;
+    ipad/status)       ~/.local/bin/sway-kit-ipad status ;;
+    ipad/set)          if wanted_on; then ~/.local/bin/sway-kit-ipad on; else ~/.local/bin/sway-kit-ipad off; fi ;;
+    *) echo "usage: sway-kit-toggle wifi|bluetooth|nightlight|ipad [status]" >&2; exit 2 ;;
+esac

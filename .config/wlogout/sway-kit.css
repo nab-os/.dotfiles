@@ -1,0 +1,22 @@
+/* Catppuccin Mocha power menu */
+* { background-image: none; box-shadow: none; font-family: "Inter", sans-serif; }
+window { background-color: rgba(17, 17, 27, 0.85); }
+button {
+    color: #cdd6f4;
+    background-color: #1e1e2e;
+    border: 2px solid #313244;
+    border-radius: 20px;
+    margin: 10px;
+    font-size: 16px;
+    background-repeat: no-repeat;
+    background-position: center 40%;
+    background-size: 22%;
+}
+button:focus, button:hover { background-color: #313244; border-color: #cba6f7; color: #cba6f7; outline-style: none; }
+#lock     { background-image: image(url("/usr/share/wlogout/icons/lock.png")); }
+#logout   { background-image: image(url("/usr/share/wlogout/icons/logout.png")); }
+#suspend  { background-image: image(url("/usr/share/wlogout/icons/suspend.png")); }
+#reboot   { background-image: image(url("/usr/share/wlogout/icons/reboot.png")); }
+#shutdown { background-image: image(url("/usr/share/wlogout/icons/shutdown.png")); }
+#shutdown:hover, #shutdown:focus { border-color: #f38ba8; color: #f38ba8; }
+#cancel { color: #a6adc8; font-size: 18px; }

@@ -1,0 +1,7 @@
+# Apps started at login, each on its workspace (like Super+1…): WORKSPACE DESKTOP-FILE-ID
+# Find an app's id in /usr/share/applications, /var/lib/snapd/desktop/applications or
+# /var/lib/flatpak/exports/share/applications. Edit freely; takes effect at next login.
+1 org.wezfurlong.wezterm.desktop
+2 firefox_firefox.desktop
+3 stelly.desktop
+4 org.jellyfin.JellyfinDesktop.desktop

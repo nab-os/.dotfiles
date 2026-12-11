@@ -1,0 +1,4 @@
+# Screen sharing (browser, Meet, Weylus): pick the screen in a fuzzel list, like GNOME's dialog.
+[screencast]
+chooser_type=dmenu
+chooser_cmd=~/.local/bin/sway-kit-dmenu "Share screen"

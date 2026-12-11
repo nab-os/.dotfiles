@@ -1,0 +1,6 @@
+# sway kit: "the notification service" means swaync, never mako (which a notification could
+# otherwise start whenever swaync is briefly down). User services override the system ones.
+[D-BUS Service]
+Name=org.freedesktop.Notifications
+Exec=/bin/false
+SystemdService=swaync.service

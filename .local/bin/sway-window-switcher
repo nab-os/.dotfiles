@@ -1,0 +1,13 @@
+#!/bin/sh
+# Alt+Tab: pick any open window (all workspaces) with fuzzel; the focused one is listed first.
+set -eu
+list() {
+    swaymsg -t get_tree | jq -r '
+        [recurse(.nodes[]?, .floating_nodes[]?)
+         | select((.type == "con" or .type == "floating_con") and (.app_id != null or .window_properties != null))]
+        | sort_by(.focused | not)
+        | .[] | "\(.app_id // .window_properties.class) — \(.name // "")  [\(.id)]"'
+}
+choice=$(list | ~/.local/bin/sway-kit-dmenu Window) || exit 0
+id=$(printf '%s\n' "$choice" | sed -n 's/.*\[\([0-9]\+\)\]$/\1/p')
+[ -n "$id" ] && swaymsg "[con_id=$id] focus" >/dev/null

@@ -1,0 +1,42 @@
+/* GNOME-like app grid (Catppuccin Mocha). Click an app to start it, click outside or Esc to close. */
+@import "sway-kit.rasi"
+configuration {
+    show-icons: true;
+    drun-display-format: "{name}";
+    me-select-entry: "";
+    me-accept-entry: "MousePrimary";
+}
+window {
+    fullscreen: true;
+    background-color: #11111b99;
+    padding: 9% 13%;
+}
+mainbox {
+    background-color: #11111bee;
+    border: 2px;
+    border-color: @surface1;
+    border-radius: 24px;
+    padding: 36px 48px;
+    spacing: 28px;
+    children: [ inputbar, listview ];
+}
+inputbar { margin: 0 28%; padding: 12px 18px; border-radius: 14px; }
+listview {
+    columns: 6;
+    lines: 4;
+    flow: horizontal;
+    fixed-columns: true;
+    fixed-height: true;
+    spacing: 18px;
+    scrollbar: false;
+}
+element {
+    orientation: vertical;
+    padding: 18px 8px 14px 8px;
+    border-radius: 18px;
+    spacing: 10px;
+}
+element selected.normal { background-color: @surface0; text-color: @text; }
+element selected.active { background-color: @surface0; text-color: @mauve; }
+element-icon { size: 64px; horizontal-align: 0.5; }
+element-text { horizontal-align: 0.5; vertical-align: 0.5; font: "Inter 11"; }

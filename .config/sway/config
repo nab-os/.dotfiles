@@ -1,3 +1,38 @@
-include ~/.config/sway/overrides/*
-include ~/.config/sway/defaults/*
+# pc4-1010-d: your own sway config (defaults/) + GNOME integration (kit/).
+# Order matters: later files win clashes, so your old bindings beat the GNOME ones.
+# Your own new tweaks go in ~/.config/sway/overrides/ (loaded last).
+
+include ~/.config/sway/kit/00-vars.conf
+include ~/.config/sway/config.d/10-from-gnome.conf
+include ~/.config/sway/kit/30-gnome.conf
+
+include ~/.config/sway/defaults/10-vars.conf
+include ~/.config/sway/defaults/12-cintiq.conf
+include ~/.config/sway/kit/20-keyboards.conf
+include ~/.config/sway/defaults/21-swaysome.conf
+include ~/.config/sway/defaults/22-lid.conf
+include ~/.config/sway/defaults/23-basics.conf
+include ~/.config/sway/defaults/40-floating.conf
+include ~/.config/sway/defaults/42-idle-inhibit.conf
+include ~/.config/sway/defaults/51-rbw.conf
+include ~/.config/sway/defaults/52-screenshots.conf
+include ~/.config/sway/defaults/53-obs.conf
+include ~/.config/sway/defaults/54-push-to-talk.conf
+include ~/.config/sway/defaults/55-volume.conf
+include ~/.config/sway/defaults/56-screen-off.conf
+include ~/.config/sway/defaults/62-file-browser.conf
+include ~/.config/sway/defaults/63-lock.conf
+include ~/.config/sway/defaults/80-systemd-target.conf
+# Left out: 20-keyboards.conf (replaced by kit/20-keyboards.conf: same devices, fixed layouts)
+#           50-app-launcher.conf (its sway-launcher-desktop.sh is gone; Super+I is in kit/90-fixes.conf)
+#           61-mako.conf (notifications are swaync now; Ctrl+Space is in kit/75-rice.conf)
+#           70-theme.conf (the look is kit/70-mocha.conf)
+#           60-pulseaudio.conf (sound card of another machine, replaced in kit/90-fixes.conf)
+#           71-gtk.conf (gsettings set on every reload would rewrite GNOME's own theme/font)
+
+include ~/.config/sway/kit/70-mocha.conf
+include ~/.config/sway/kit/75-rice.conf
+include ~/.config/sway/kit/90-fixes.conf
+include ~/.config/sway/config.d/9*.conf
 include /etc/sway/config.d/*
+include ~/.config/sway/overrides/*

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Super+Shift+V: pick an entry from the clipboard history (cliphist) and copy it again.
+set -eu
+choice=$(cliphist list | ~/.local/bin/sway-kit-dmenu Clipboard -display-columns 2) || exit 0
+[ -n "$choice" ] && printf '%s' "$choice" | cliphist decode | wl-copy

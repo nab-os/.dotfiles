@@ -1,0 +1,69 @@
+#!/bin/sh
+# The iPad as a second seat on its own virtual screen (control centre "iPad" toggle):
+#   sway-kit-ipad on|off|status
+# On: a virtual screen (HEADLESS-n) at the iPad's resolution, far from your screens, with an
+# "iPad" workspace; Weylus's pen/touch/mouse/keyboard ("Weylus … - ipad") get their own seat
+# (own cursor and focus) pinned to that screen; screen sharing hands it to Weylus; Weylus starts.
+# Off: Weylus stops (nothing listens on the network), the screen and the seat go, sharing is
+# normal again. While on, copy/paste may misbehave in some apps (the clipboard is per seat).
+set -u
+W=$HOME/.local/opt/weylus
+state=${XDG_RUNTIME_DIR:-/tmp}/sway-kit-ipad
+xdpw=$HOME/.config/xdg-desktop-portal-wlr/config
+resolution=2388x1668   # iPad Pro 11", page opened as a Home Screen app (full screen)
+[ -f "$HOME/.config/sway/ipad.env" ] && . "$HOME/.config/sway/ipad.env"   # IPAD_RESOLUTION=WxH
+resolution=${IPAD_RESOLUTION:-$resolution}
+note() { notify-send -i tablet "iPad" "$1" 2>/dev/null || true; }
+outputs() { swaymsg -t get_outputs | jq -r '.[].name'; }
+running() { pgrep -f '[w]eylus --no-gui --wayland-support' >/dev/null; }
+
+case ${1:-status} in
+status)
+    if [ -f "$state" ] && running; then echo true; else echo false; fi ;;
+on)
+    [ -f "$state" ] && running && exit 0
+    if [ ! -w /dev/uinput ]; then
+        note "No access to /dev/uinput yet: run  sudo sh ~/sway-pc4-1010-d/finish-install.sh"; exit 1
+    fi
+    [ -x "$W/weylus" ] || { note "Weylus is not installed in $W"; exit 1; }
+    outputs > "$state.before"
+    swaymsg create_output >/dev/null
+    sleep 0.3
+    out=$(outputs | grep -vxF -f "$state.before" | head -1)
+    rm -f "$state.before"
+    [ -n "$out" ] || { note "Could not create the iPad screen"; exit 1; }
+    echo "$out" > "$state"
+    swaymsg "output $out resolution $resolution position 10000 0" >/dev/null
+    for d in Stylus Touch Mouse Keyboard; do
+        swaymsg "seat ipad attach \"5889:5889:Weylus_${d}_-_ipad\"" >/dev/null
+    done
+    for d in Stylus Touch Mouse; do
+        swaymsg "input \"5889:5889:Weylus_${d}_-_ipad\" map_to_output $out" >/dev/null
+    done
+    here=$(swaymsg -t get_outputs | jq -r '.[] | select(.focused) | .name')
+    swaymsg "focus output $out; workspace iPad; focus output $here" >/dev/null
+    # Screen sharing picks the iPad screen by itself while this is on
+    [ -f "$xdpw" ] && cp "$xdpw" "$state.xdpw"
+    mkdir -p "$(dirname "$xdpw")"
+    printf '# Written by sway-kit-ipad while the iPad is on; restored when it is off.\n[screencast]\noutput_name=%s\nchooser_type=none\n' "$out" > "$xdpw"
+    systemctl --user restart xdg-desktop-portal-wlr.service 2>/dev/null
+    # Its own transient service: started from the control centre it would otherwise live in
+    # swaync's cgroup and die whenever swaync restarts.
+    systemctl --user stop sway-kit-weylus.service 2>/dev/null
+    systemd-run --user --quiet --collect --unit=sway-kit-weylus "$W/start-weylus-ipad.sh"
+    ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1) }')
+    note "Ready: on the iPad open http://${ip:-this-laptop}:1701 (code $(cat "$W/access-code"))" ;;
+off)
+    systemctl --user stop sway-kit-weylus.service 2>/dev/null
+    pkill -f '[w]eylus --no-gui --wayland-support'
+    if [ -f "$state" ]; then
+        swaymsg "output $(cat "$state") unplug" >/dev/null 2>&1
+        rm -f "$state"
+    fi
+    if [ -f "$state.xdpw" ]; then mv "$state.xdpw" "$xdpw"; systemctl --user restart xdg-desktop-portal-wlr.service 2>/dev/null; fi
+    # The "ipad" seat only goes away on a reload (sway drops seats not in its config files).
+    # It must not linger: the clipboard is per seat, and with two seats some apps (WezTerm…)
+    # attach copies to the wrong one, so Ctrl+Shift+C / Ctrl+C stop working.
+    swaymsg reload >/dev/null 2>&1
+    note "iPad off" ;;
+esac

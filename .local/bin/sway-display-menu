@@ -1,0 +1,37 @@
+#!/bin/sh
+# Super+Shift+P, display key, screen button in the bar: arrange two screens in one click.
+# Works with a laptop (its panel is listed first) or two desktop screens (e.g. waldorg).
+set -eu
+outputs=$(swaymsg -t get_outputs)
+# All connected screens, laptop panel first, then by name
+names=$(echo "$outputs" | jq -r 'sort_by((.name | test("^(eDP|LVDS)") | not), .name) | .[].name')
+a=$(echo "$names" | sed -n 1p)
+b=$(echo "$names" | sed -n 2p)
+if [ -z "$b" ]; then
+    notify-send "Displays" "Only one screen connected ($a)" 2>/dev/null || true
+    exit 0
+fi
+model() { echo "$outputs" | jq -r --arg o "$1" '.[] | select(.name == $o) | "\(.model // "")" | .[0:18]'; }
+la="$a $(model "$a")"; lb="$b $(model "$b")"
+choice=$(printf '%s\n' \
+    "Extend: $la | $lb" \
+    "Extend: $lb | $la" \
+    "Mirror: $la → $b" \
+    "Mirror: $lb → $a" \
+    "Only $la" \
+    "Only $lb" | ~/.local/bin/sway-kit-dmenu Screens) || exit 0
+
+width() { swaymsg -t get_outputs | jq -r --arg o "$1" '.[] | select(.name == $o) | .rect.width'; }
+side_by_side() {  # side_by_side LEFT RIGHT
+    swaymsg "output $1 enable position 0 0" >/dev/null
+    swaymsg "output $2 enable position $(width "$1") 0" >/dev/null
+}
+pkill -x wl-mirror 2>/dev/null || true
+case $choice in
+    "Extend: $la | $lb") side_by_side "$a" "$b" ;;
+    "Extend: $lb | $la") side_by_side "$b" "$a" ;;
+    "Mirror: $la → $b") side_by_side "$a" "$b"; wl-mirror --fullscreen-output "$b" "$a" >/dev/null 2>&1 & ;;
+    "Mirror: $lb → $a") side_by_side "$b" "$a"; wl-mirror --fullscreen-output "$a" "$b" >/dev/null 2>&1 & ;;
+    "Only $la") swaymsg "output $a enable position 0 0" >/dev/null; swaymsg "output $b disable" >/dev/null ;;
+    "Only $lb") swaymsg "output $b enable position 0 0" >/dev/null; swaymsg "output $a disable" >/dev/null ;;
+esac

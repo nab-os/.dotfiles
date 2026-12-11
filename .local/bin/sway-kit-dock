@@ -1,0 +1,402 @@
+#!/usr/bin/python3 -I
+"""Dock on the left edge, like GNOME's Ubuntu Dock.
+
+Favourite apps first (GNOME's favourites, the same list the app menu pins with right-click),
+then the other open apps. Dots on the left: how many windows an app has; mauve: focused.
+  click         open the app, or show its window (click again: its next window)
+  middle-click  new window
+  right-click   its windows, new window, add to / remove from favourites, close
+The grid button at the bottom opens all apps (like Super+A).
+"""
+import fcntl
+import json
+import os
+import shlex
+import subprocess
+import sys
+import threading
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell  # noqa: E402
+
+try:
+    gi.require_version("GioUnix", "2.0")
+    from gi.repository import GioUnix  # noqa: E402
+    DesktopAppInfo = GioUnix.DesktopAppInfo
+except (ImportError, ValueError):
+    DesktopAppInfo = Gio.DesktopAppInfo
+
+ICON_SIZE = 36
+GRID = ("pkill -x rofi || rofi -show apps -modi apps:$HOME/.local/bin/sway-kit-apps"
+        " -theme ~/.config/rofi/sway-kit-drawer.rasi")
+NOT_A_NAME = {"flatpak", "env", "sh", "bash", "snap", "python3", "gio", "gjs"}
+
+CSS = b"""
+window.sway-kit-dock { background: transparent; }
+.dock {
+    background: alpha(#1e1e2e, 0.92);
+    border: 1px solid #313244;
+    border-radius: 14px;
+    padding: 6px 4px;
+}
+.dock button {
+    background: none; background-image: none; border: none; box-shadow: none;
+    text-shadow: none; -gtk-icon-shadow: none; outline: none;
+    min-width: 0; min-height: 0;
+    padding: 5px 7px 5px 3px; margin: 1px 0; border-radius: 12px;
+}
+.dock button:hover { background: #313244; }
+.dock button.focused { background: #45475a; }
+.dots { min-width: 4px; margin-right: 4px; }
+.dot { min-width: 4px; min-height: 4px; margin: 1px 0; border-radius: 2px; background: #7f849c; }
+.focused .dot { background: #cba6f7; }
+.dock separator { background: #45475a; min-height: 1px; margin: 4px 10px; }
+.dock .grid image { color: #cba6f7; }
+menu, .menu { background: #1e1e2e; color: #cdd6f4; border: 1px solid #45475a; border-radius: 10px; padding: 4px; }
+menu menuitem { padding: 6px 12px; border-radius: 6px; }
+menu menuitem:hover { background: #313244; }
+menu menuitem:disabled label { color: #a6adc8; font-weight: bold; }
+"""
+
+
+def sway(*args):
+    return subprocess.run(["swaymsg", *args], capture_output=True, text=True).stdout
+
+
+def sway_json(*args):
+    try:
+        return json.loads(sway(*args))
+    except ValueError:
+        return None
+
+
+def sway_events(kinds):
+    """Yields sway IPC events forever (until sway exits)."""
+    proc = subprocess.Popen(["swaymsg", "-r", "-t", "subscribe", "-m", json.dumps(kinds)],
+                            stdout=subprocess.PIPE, text=True)
+    decoder, buf = json.JSONDecoder(), ""
+    for line in proc.stdout:
+        buf += line
+        while buf.strip():
+            try:
+                event, end = decoder.raw_decode(buf.lstrip())
+            except ValueError:
+                break
+            buf = buf.lstrip()[end:]
+            yield event
+
+
+def open_windows():
+    """Every window, in tree order: con id, app_id/class, title, focused, workspace."""
+    found = []
+
+    def walk(node, ws):
+        if node.get("type") == "workspace":
+            ws = node.get("name")
+        if node.get("pid") is not None and node.get("type") in ("con", "floating_con"):
+            props = node.get("window_properties") or {}
+            found.append({"id": node["id"], "app_id": node.get("app_id") or "",
+                          "cls": props.get("class") or "", "title": node.get("name") or "",
+                          "focused": bool(node.get("focused")), "ws": ws})
+        for child in node.get("nodes", []) + node.get("floating_nodes", []):
+            walk(child, ws)
+
+    tree = sway_json("-t", "get_tree")
+    if tree:
+        walk(tree, None)
+    return found
+
+
+class Apps:
+    """Finds the desktop app behind a window (app_id, WM class, snap name, command)."""
+
+    def __init__(self):
+        self.reload()
+        self.monitor = Gio.AppInfoMonitor.get()
+        self.monitor.connect("changed", lambda *_: self.reload())
+
+    def reload(self):
+        self.by_id = {}
+        self.keys = [{}, {}, {}, {}]   # desktop id, StartupWMClass, snap app name, command
+        for app in Gio.AppInfo.get_all():
+            app_id = app.get_id()
+            if not app_id:
+                continue
+            self.by_id[app_id] = app
+            key = app_id.removesuffix(".desktop").lower()
+            self.keys[0].setdefault(key, app)
+            wm_class = app.get_startup_wm_class() if hasattr(app, "get_startup_wm_class") else None
+            if wm_class:
+                self.keys[1].setdefault(wm_class.lower(), app)
+            if "_" in key:                                   # snaps: firefox_firefox
+                self.keys[2].setdefault(key.split("_", 1)[1], app)
+            command = os.path.basename(app.get_executable() or "").lower()
+            if command and command not in NOT_A_NAME:
+                self.keys[3].setdefault(command, app)
+
+    def get(self, app_id):
+        app = self.by_id.get(app_id)
+        if app is None:
+            try:
+                app = DesktopAppInfo.new(app_id)
+            except TypeError:
+                app = None
+        return app
+
+    def for_window(self, win):
+        for ident in (win["app_id"], win["cls"]):
+            for keys in self.keys:
+                if ident and ident.lower() in keys:
+                    return keys[ident.lower()]
+        return None
+
+
+class Favourites:
+    def __init__(self, on_change):
+        source = Gio.SettingsSchemaSource.get_default()
+        self.settings = None
+        if source and source.lookup("org.gnome.shell", True):
+            self.settings = Gio.Settings.new("org.gnome.shell")
+            self.settings.connect("changed::favorite-apps", lambda *_: on_change())
+
+    def get(self):
+        return list(self.settings.get_strv("favorite-apps")) if self.settings else []
+
+    def toggle(self, app_id):
+        favs = self.get()
+        favs = [f for f in favs if f != app_id] if app_id in favs else favs + [app_id]
+        if self.settings:
+            self.settings.set_strv("favorite-apps", favs)
+
+
+def launch(app):
+    sway("exec", "gio launch " + shlex.quote(app.get_filename()))
+
+
+class Dock(Gtk.Window):
+    def __init__(self, owner, monitor):
+        super().__init__()
+        self.owner = owner
+        self.get_style_context().add_class("sway-kit-dock")
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_namespace(self, "sway-kit-dock")
+        GtkLayerShell.set_monitor(self, monitor)
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.TOP)
+        for edge, margin in ((GtkLayerShell.Edge.LEFT, 6), (GtkLayerShell.Edge.TOP, 6),
+                             (GtkLayerShell.Edge.BOTTOM, 6)):
+            GtkLayerShell.set_anchor(self, edge, True)
+            GtkLayerShell.set_margin(self, edge, margin)
+        GtkLayerShell.auto_exclusive_zone_enable(self)
+
+        frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        frame.get_style_context().add_class("dock")
+        self.apps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        frame.pack_start(self.apps_box, False, False, 0)
+        grid = Gtk.Button()
+        grid.get_style_context().add_class("grid")
+        image = Gtk.Image.new_from_icon_name("view-app-grid-symbolic", Gtk.IconSize.DIALOG)
+        image.set_pixel_size(ICON_SIZE - 8)
+        grid.add(image)
+        grid.set_tooltip_text("Show apps (Super+A)")
+        grid.connect("clicked", lambda *_: subprocess.Popen(["sh", "-c", GRID]))
+        frame.pack_end(grid, False, False, 0)
+        self.add(frame)
+        self.show_all()
+
+    def fill(self, entries):
+        for child in self.apps_box.get_children():
+            child.destroy()
+        favs_done = False
+        for entry in entries:
+            if not entry["fav"] and not favs_done:
+                favs_done = True
+                if entry is not entries[0]:
+                    self.apps_box.pack_start(Gtk.Separator(), False, False, 0)
+            self.apps_box.pack_start(self.button(entry), False, False, 0)
+        self.apps_box.show_all()
+
+    def button(self, entry):
+        btn = Gtk.Button()
+        style = btn.get_style_context()
+        if any(w["focused"] for w in entry["windows"]):
+            style.add_class("focused")
+        row = Gtk.Box()
+        dots = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        dots.get_style_context().add_class("dots")
+        for _ in entry["windows"][:3]:
+            dot = Gtk.Box()
+            dot.get_style_context().add_class("dot")
+            dots.pack_start(dot, False, False, 0)
+        row.pack_start(dots, False, False, 0)
+        app = entry["app"]
+        icon = app.get_icon() if app and app.get_icon() else Gio.ThemedIcon.new_from_names(
+            [entry["ident"].lower(), "application-x-executable"])
+        image = Gtk.Image.new_from_gicon(icon, Gtk.IconSize.DIALOG)
+        image.set_pixel_size(ICON_SIZE)
+        row.pack_start(image, False, False, 0)
+        btn.add(row)
+        btn.set_has_tooltip(True)
+        btn.connect("query-tooltip", self.tooltip, entry["key"])
+        btn.connect("button-release-event", self.clicked, entry["key"])
+        return btn
+
+    def tooltip(self, _btn, _x, _y, _keyboard, tip, key):
+        entry = self.owner.entry(key)
+        if not entry:
+            return False
+        lines = [f"<b>{GLib.markup_escape_text(entry['name'])}</b>"]
+        lines += [GLib.markup_escape_text(w["title"][:70]) for w in entry["windows"][:6]]
+        tip.set_markup("\n".join(lines))
+        return True
+
+    def clicked(self, btn, event, key):
+        entry = self.owner.entry(key)
+        if not entry:
+            return True
+        if event.button == 1:
+            self.owner.activate(entry)
+        elif event.button == 2 and entry["app"]:
+            launch(entry["app"])
+        elif event.button == 3:
+            self.menu(btn, event, entry)
+        return True
+
+    def menu(self, btn, event, entry):
+        menu = Gtk.Menu()
+        menu.get_style_context().add_class("sway-kit-dock")
+
+        def item(label, action=None):
+            mi = Gtk.MenuItem(label=label)
+            if action:
+                mi.connect("activate", lambda *_: action())
+            else:
+                mi.set_sensitive(False)
+            menu.append(mi)
+
+        item(entry["name"])
+        for win in entry["windows"][:10]:
+            item("    " + (win["title"][:60] or entry["name"]),
+                 lambda w=win: sway(f"[con_id={w['id']}] focus"))
+        menu.append(Gtk.SeparatorMenuItem())
+        app = entry["app"]
+        if app:
+            item("New window", lambda: launch(app))
+            item("Remove from favourites" if entry["fav"] else "Add to favourites",
+                 lambda: self.owner.favourites.toggle(app.get_id()))
+        if entry["windows"]:
+            n = len(entry["windows"])
+            item("Close" if n == 1 else f"Close {n} windows",
+                 lambda: [sway(f"[con_id={w['id']}] kill") for w in entry["windows"]])
+        menu.show_all()
+        menu.attach_to_widget(btn, None)
+        menu.popup_at_widget(btn, Gdk.Gravity.EAST, Gdk.Gravity.WEST, event)
+
+
+class Owner:
+    def __init__(self):
+        self.apps = Apps()
+        self.favourites = Favourites(self.schedule)
+        self.entries, self.signature, self.docks = [], None, {}
+        self.pending = False
+        display = Gdk.Display.get_default()
+        display.connect("monitor-added", lambda *_: GLib.timeout_add(500, self.sync_monitors))
+        display.connect("monitor-removed", lambda *_: GLib.timeout_add(500, self.sync_monitors))
+        self.sync_monitors()
+        self.refresh()
+        threading.Thread(target=self.listen, daemon=True).start()
+
+    def sync_monitors(self):
+        """One dock per screen, none on the iPad's virtual screen (HEADLESS-*)."""
+        names = {(o["rect"]["x"], o["rect"]["y"]): o["name"]
+                 for o in (sway_json("-t", "get_outputs") or []) if o.get("active")}
+        display = Gdk.Display.get_default()
+        wanted = []
+        for i in range(display.get_n_monitors()):
+            monitor = display.get_monitor(i)
+            g = monitor.get_geometry()
+            if not names.get((g.x, g.y), "").startswith("HEADLESS"):
+                wanted.append(monitor)
+        for monitor in list(self.docks):
+            if monitor not in wanted:
+                self.docks.pop(monitor).destroy()
+        for monitor in wanted:
+            if monitor not in self.docks:
+                self.docks[monitor] = Dock(self, monitor)
+                self.docks[monitor].fill(self.entries)
+        return False
+
+    def listen(self):
+        for _ in sway_events(["window", "workspace"]):
+            GLib.idle_add(self.schedule)
+        GLib.idle_add(Gtk.main_quit)          # sway is gone
+
+    def schedule(self):
+        if not self.pending:
+            self.pending = True
+            GLib.timeout_add(80, self.refresh)
+        return False
+
+    def refresh(self):
+        self.pending = False
+        entries, by_key = [], {}
+        for app_id in self.favourites.get():
+            app = self.apps.get(app_id)
+            if app and app_id not in by_key:
+                by_key[app_id] = {"key": app_id, "app": app, "name": app.get_name(),
+                                  "ident": app_id, "fav": True, "windows": []}
+                entries.append(by_key[app_id])
+        for win in open_windows():
+            app = self.apps.for_window(win)
+            ident = win["app_id"] or win["cls"] or "window"
+            key = app.get_id() if app else "window:" + ident
+            if key not in by_key:
+                by_key[key] = {"key": key, "app": app, "name": app.get_name() if app else ident,
+                               "ident": ident, "fav": False, "windows": []}
+                entries.append(by_key[key])
+            by_key[key]["windows"].append(win)
+        self.entries = entries
+        signature = [(e["key"], e["fav"], tuple((w["id"], w["focused"]) for w in e["windows"]))
+                     for e in entries]
+        if signature != self.signature:
+            self.signature = signature
+            for dock in self.docks.values():
+                dock.fill(entries)
+        return False
+
+    def entry(self, key):
+        return next((e for e in self.entries if e["key"] == key), None)
+
+    def activate(self, entry):
+        wins = entry["windows"]
+        if not wins:
+            if entry["app"]:
+                launch(entry["app"])
+            return
+        current = next((i for i, w in enumerate(wins) if w["focused"]), None)
+        target = wins[(current + 1) % len(wins)] if current is not None else wins[0]
+        sway(f"[con_id={target['id']}] focus")
+
+
+def main():
+    lock = open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "sway-kit-dock.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit(0)                           # already running
+    provider = Gtk.CssProvider()
+    provider.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
+                                             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    Owner()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

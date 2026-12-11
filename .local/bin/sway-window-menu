@@ -1,0 +1,16 @@
+#!/bin/sh
+# Right-click on a titlebar (or Super+Shift+W): what to do with the focused window.
+set -eu
+menu=~/.local/bin/sway-kit-dmenu
+choice=$(printf 'Close\nMaximise / restore\nFloat / tile\nHide (Super+Backspace brings it back)\nMove to workspace…\nMove to the other screen\n' | $menu Window) || exit 0
+case $choice in
+    Close) swaymsg kill ;;
+    Maximise*) swaymsg fullscreen toggle ;;
+    Float*) swaymsg floating toggle ;;
+    Hide*) swaymsg move scratchpad ;;
+    "Move to workspace…")
+        ws=$(printf '1\n2\n3\n4\n5\n6\n7\n8\n9\n0\n' | $menu Workspace) || exit 0
+        if command -v swaysome >/dev/null 2>&1; then swaysome move "$ws"
+        else swaymsg move container to workspace number "$ws"; fi ;;
+    "Move to the other screen") swaymsg move container to output right || swaymsg move container to output left ;;
+esac

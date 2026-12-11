@@ -1,0 +1,106 @@
+#!/usr/bin/python3 -I
+"""Every app on its own workspace.
+
+A new window that opens on a workspace showing another app moves to its app's workspace on
+the same screen if there is one, else to the first free workspace there (11-19 on the first
+screen with swaysome), and the view follows it. Windows of the same app stay together.
+Floating windows (dialogs) stay where they open, and so does anything on a named workspace
+(e.g. "iPad"). Empty workspaces disappear by themselves, as in GNOME.
+
+Off while ~/.config/sway/no-app-workspaces exists (touch it to tile apps side by side again).
+"""
+import json
+import os
+import subprocess
+
+OFF = os.path.expanduser("~/.config/sway/no-app-workspaces")
+
+
+def sway(*args):
+    return subprocess.run(["swaymsg", *args], capture_output=True, text=True).stdout
+
+
+def sway_events(kinds):
+    proc = subprocess.Popen(["swaymsg", "-r", "-t", "subscribe", "-m", json.dumps(kinds)],
+                            stdout=subprocess.PIPE, text=True)
+    decoder, buf = json.JSONDecoder(), ""
+    for line in proc.stdout:
+        buf += line
+        while buf.strip():
+            try:
+                event, end = decoder.raw_decode(buf.lstrip())
+            except ValueError:
+                break
+            buf = buf.lstrip()[end:]
+            yield event
+
+
+def ident(node):
+    return (node.get("app_id") or (node.get("window_properties") or {}).get("class") or "").lower()
+
+
+def workspaces():
+    """[(workspace node, output name, [window nodes])] for every real output."""
+    try:
+        tree = json.loads(sway("-t", "get_tree"))
+    except ValueError:
+        return []
+    found = []
+
+    def windows(node):
+        if node.get("pid") is not None and node.get("type") in ("con", "floating_con"):
+            yield node
+        for child in node.get("nodes", []) + node.get("floating_nodes", []):
+            yield from windows(child)
+
+    for output in tree.get("nodes", []):
+        if output.get("name") == "__i3":       # scratchpad
+            continue
+        for ws in output.get("nodes", []):
+            if ws.get("type") == "workspace":
+                found.append((ws, output.get("name"), list(windows(ws))))
+    return found
+
+
+def place(con):
+    if con.get("type") == "floating_con" or os.path.exists(OFF):
+        return
+    app = ident(con)
+    if not app:
+        return
+    spaces = workspaces()
+    here = next(((ws, out, wins) for ws, out, wins in spaces
+                 if any(w["id"] == con["id"] for w in wins)), None)
+    if here is None:
+        return
+    ws, output, wins = here
+    num = ws.get("num", -1)
+    if num < 1:                                # named workspace (iPad…): leave it
+        return
+    if all(ident(w) == app for w in wins if w["id"] != con["id"]):
+        return                                 # alone, or with its own app
+    target = None
+    for ws2, out2, wins2 in spaces:            # the app's own workspace on this screen
+        if out2 == output and ws2 is not ws and ws2.get("num", -1) >= 1 and wins2 \
+                and all(ident(w) == app for w in wins2):
+            target = ws2["num"]
+            break
+    if target is None:                         # first free workspace on this screen
+        group = num // 10 if num >= 10 else 0
+        used = {ws2.get("num") for ws2, _, wins2 in spaces if wins2}
+        span = range(group * 10 + 1, group * 10 + 10) if group else range(1, 100)
+        target = next((n for n in span if n not in used), None)
+        if target is None:
+            return
+    sway(f"[con_id={con['id']}] move container to workspace number {target}; "
+         f"workspace number {target}")
+
+
+def main():
+    for event in sway_events(["window"]):
+        if event.get("change") == "new" and event.get("container"):
+            place(event["container"])
+
+
+if __name__ == "__main__":
+    main()

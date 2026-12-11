@@ -1,0 +1,17 @@
+#!/bin/sh
+# sway-screenshot area|screen|window|edit — saves to ~/Pictures/Screenshots and copies to the clipboard.
+set -eu
+# Your old config saves to ~/Screenshots; otherwise use GNOME's folder
+if [ -d "$HOME/Screenshots" ]; then dir="$HOME/Screenshots"
+else dir=$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots; fi
+mkdir -p "$dir"
+file="$dir/Screenshot from $(date '+%Y-%m-%d %H-%M-%S').png"
+case ${1:-area} in
+    area)   geom=$(slurp) || exit 0; grim -g "$geom" "$file" ;;
+    screen) grim -o "$(swaymsg -t get_outputs | jq -r '.[] | select(.focused) | .name')" "$file" ;;
+    edit)   geom=$(slurp) || exit 0; grim -g "$geom" "$file"
+            exec swappy -f "$file" -o "$file" ;;   # annotate; Ctrl+S saves, Ctrl+C copies
+    window) grim -g "$(swaymsg -t get_tree | jq -r '.. | select(.focused? == true) | .rect | "\(.x),\(.y) \(.width)x\(.height)"')" "$file" ;;
+esac
+wl-copy --type image/png < "$file"
+notify-send -i "$file" "Screenshot saved" "$(basename "$file")" 2>/dev/null || true

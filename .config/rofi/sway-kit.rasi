@@ -1,0 +1,64 @@
+/* Catppuccin Mocha launcher / menus for the sway kit */
+configuration {
+    modi: "drun,run,window";
+    show-icons: true;
+    icon-theme: "Papirus-Dark";
+    display-drun: "Apps";
+    display-run: "Run";
+    display-window: "Windows";
+    drun-display-format: "{name}";
+    font: "Inter 12";
+    /* one click picks an entry (mouse-friendly) */
+    me-select-entry: "";
+    me-accept-entry: "MousePrimary";
+    /* Rofi cannot see clicks outside its window on Wayland, so the window covers the
+       screen (dimmed) and a click that lands on no menu item closes it. */
+    kb-cancel: "Escape,Control+g,Control+bracketleft,MousePrimary";
+    /* App menu: right-click (or Alt+P) adds/removes a favourite; the highlight follows the mouse */
+    kb-custom-1: "Alt+p,MouseSecondary";
+    hover-select: true;
+}
+* {
+    base: #1e1e2e;
+    mantle: #181825;
+    surface0: #313244;
+    surface1: #45475a;
+    text: #cdd6f4;
+    subtext: #a6adc8;
+    mauve: #cba6f7;
+    background-color: transparent;
+    text-color: @text;
+}
+/* Full-screen dimmed backdrop; the menu itself is the card in the middle */
+window {
+    fullscreen: true;
+    background-color: #11111b99;
+    padding: 20% 36% 30% 36%;
+}
+mainbox {
+    background-color: @base;
+    border: 2px;
+    border-color: @mauve;
+    border-radius: 18px;
+    padding: 18px;
+    spacing: 14px;
+    children: [ inputbar, listview ];
+}
+inputbar {
+    background-color: @surface0;
+    border-radius: 12px;
+    padding: 10px 14px;
+    spacing: 10px;
+    children: [ prompt, entry ];
+}
+prompt { text-color: @mauve; }
+entry { placeholder: "Type to search"; placeholder-color: @subtext; }
+listview { lines: 8; columns: 1; spacing: 4px; scrollbar: false; fixed-height: false; }
+element { padding: 8px 12px; border-radius: 12px; spacing: 12px; }
+element normal.normal, element alternate.normal { background-color: transparent; }
+element selected.normal { background-color: @mauve; text-color: @base; }
+/* favourites (★) */
+element normal.active, element alternate.active { background-color: transparent; text-color: @mauve; }
+element selected.active { background-color: @mauve; text-color: @base; }
+element-icon { size: 26px; background-color: inherit; }
+element-text { background-color: inherit; text-color: inherit; vertical-align: 0.5; }

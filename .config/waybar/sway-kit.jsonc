@@ -1,0 +1,294 @@
+{
+    "output": [
+        "!HEADLESS-1",
+        "!HEADLESS-2",
+        "!HEADLESS-3",
+        "!HEADLESS-4",
+        "!HEADLESS-5",
+        "!HEADLESS-6",
+        "!HEADLESS-7",
+        "!HEADLESS-8",
+        "!HEADLESS-9",
+        "!HEADLESS-10",
+        "!HEADLESS-11",
+        "!HEADLESS-12",
+        "!HEADLESS-13",
+        "!HEADLESS-14",
+        "!HEADLESS-15",
+        "!HEADLESS-16",
+        "!HEADLESS-17",
+        "!HEADLESS-18",
+        "!HEADLESS-19",
+        "!HEADLESS-20",
+        "!HEADLESS-21",
+        "!HEADLESS-22",
+        "!HEADLESS-23",
+        "!HEADLESS-24",
+        "!HEADLESS-25",
+        "!HEADLESS-26",
+        "!HEADLESS-27",
+        "!HEADLESS-28",
+        "!HEADLESS-29",
+        "!HEADLESS-30",
+        "!HEADLESS-31",
+        "!HEADLESS-32",
+        "!HEADLESS-33",
+        "!HEADLESS-34",
+        "!HEADLESS-35",
+        "!HEADLESS-36",
+        "!HEADLESS-37",
+        "!HEADLESS-38",
+        "!HEADLESS-39",
+        "!HEADLESS-40",
+        "!HEADLESS-41",
+        "!HEADLESS-42",
+        "!HEADLESS-43",
+        "!HEADLESS-44",
+        "!HEADLESS-45",
+        "!HEADLESS-46",
+        "!HEADLESS-47",
+        "!HEADLESS-48",
+        "!HEADLESS-49",
+        "!HEADLESS-50",
+        "!HEADLESS-51",
+        "!HEADLESS-52",
+        "!HEADLESS-53",
+        "!HEADLESS-54",
+        "!HEADLESS-55",
+        "!HEADLESS-56",
+        "!HEADLESS-57",
+        "!HEADLESS-58",
+        "!HEADLESS-59",
+        "!HEADLESS-60",
+        "!HEADLESS-61",
+        "!HEADLESS-62",
+        "!HEADLESS-63",
+        "!HEADLESS-64",
+        "!HEADLESS-65",
+        "!HEADLESS-66",
+        "!HEADLESS-67",
+        "!HEADLESS-68",
+        "!HEADLESS-69",
+        "!HEADLESS-70",
+        "!HEADLESS-71",
+        "!HEADLESS-72",
+        "!HEADLESS-73",
+        "!HEADLESS-74",
+        "!HEADLESS-75",
+        "!HEADLESS-76",
+        "!HEADLESS-77",
+        "!HEADLESS-78",
+        "!HEADLESS-79",
+        "!HEADLESS-80",
+        "!HEADLESS-81",
+        "!HEADLESS-82",
+        "!HEADLESS-83",
+        "!HEADLESS-84",
+        "!HEADLESS-85",
+        "!HEADLESS-86",
+        "!HEADLESS-87",
+        "!HEADLESS-88",
+        "!HEADLESS-89",
+        "!HEADLESS-90",
+        "!HEADLESS-91",
+        "!HEADLESS-92",
+        "!HEADLESS-93",
+        "!HEADLESS-94",
+        "!HEADLESS-95",
+        "!HEADLESS-96",
+        "!HEADLESS-97",
+        "!HEADLESS-98",
+        "!HEADLESS-99",
+        "*"
+    ],
+    "layer": "top",
+    "position": "top",
+    "height": 36,
+    "margin-top": 6,
+    "margin-left": 10,
+    "margin-right": 10,
+    "spacing": 0,
+    "modules-left": [
+        "custom/launcher",
+        "sway/workspaces",
+        "sway/mode",
+        "sway/scratchpad",
+        "sway/window",
+        "custom/close"
+    ],
+    "modules-center": [
+        "clock"
+    ],
+    "modules-right": [
+        "tray",
+        "custom/display",
+        "sway/language",
+        "idle_inhibitor",
+        "backlight",
+        "pulseaudio",
+        "bluetooth",
+        "network",
+        "battery",
+        "custom/notification",
+        "custom/power"
+    ],
+    "custom/launcher": {
+        "format": "\uf00a",
+        "tooltip-format": "Apps (right-click an app to pin it to the favourites)",
+        "on-click": "pkill -x rofi || rofi -show apps -modi apps:$HOME/.local/bin/sway-kit-apps -theme ~/.config/rofi/sway-kit-drawer.rasi"
+    },
+    "sway/workspaces": {
+        "disable-scroll": false,
+        "format": "{name}"
+    },
+    "sway/mode": {
+        "format": "{}"
+    },
+    "sway/scratchpad": {
+        "format": "\uf2d2 {count}",
+        "show-empty": false,
+        "tooltip-format": "{app}: {title}",
+        "on-click": "swaymsg scratchpad show"
+    },
+    "clock": {
+        "format": "{:%a %d %b   %H:%M}",
+        "tooltip-format": "<tt>{calendar}</tt>",
+        "calendar": {
+            "mode": "month",
+            "weeks-pos": "left",
+            "format": {
+                "today": "<span color='#cba6f7'><b>{}</b></span>",
+                "weeks": "<span color='#6c7086'>{}</span>"
+            }
+        },
+        "on-click": "swaync-client -t -sw"
+    },
+    "tray": {
+        "spacing": 10,
+        "icon-size": 16
+    },
+    "sway/language": {
+        "format": "\uf11c {short} {variant}",
+        "on-click": "swaymsg input type:keyboard xkb_switch_layout next",
+        "tooltip-format": "{long} (click, Super+Space or Super+N to switch)"
+    },
+    "idle_inhibitor": {
+        "format": "{icon}",
+        "format-icons": {
+            "activated": "\uf0f4",
+            "deactivated": "\uf186"
+        },
+        "tooltip-format-activated": "Screen kept awake",
+        "tooltip-format-deactivated": "Screen can sleep (click to keep awake)"
+    },
+    "backlight": {
+        "device": "intel_backlight",
+        "format": "\uf185 {percent}%",
+        "on-scroll-up": "swayosd-client --brightness raise",
+        "on-scroll-down": "swayosd-client --brightness lower"
+    },
+    "pulseaudio": {
+        "format": "{icon} {volume}%",
+        "format-muted": "\uf026 muted",
+        "format-bluetooth": "\uf293 {volume}%",
+        "format-icons": {
+            "default": [
+                "\uf026",
+                "\uf027",
+                "\uf028"
+            ]
+        },
+        "on-click": "pavucontrol",
+        "on-click-right": "swayosd-client --output-volume mute-toggle",
+        "on-scroll-up": "swayosd-client --output-volume raise",
+        "on-scroll-down": "swayosd-client --output-volume lower"
+    },
+    "network": {
+        "format-wifi": "\uf1eb {essid}",
+        "format-ethernet": "\uf0e8 wired",
+        "format-disconnected": "\uf071 offline",
+        "tooltip-format-wifi": "{essid} ({signalStrength}%)\n{ipaddr}",
+        "tooltip-format-ethernet": "{ifname} {ipaddr}",
+        "max-length": 22,
+        "on-click": "~/.local/bin/sway-kit-wifi",
+        "on-click-right": "nm-connection-editor"
+    },
+    "battery": {
+        "format": "{icon} {capacity}%",
+        "format-charging": "\uf0e7 {capacity}%",
+        "format-plugged": "\uf1e6 {capacity}%",
+        "format-icons": [
+            "\uf244",
+            "\uf243",
+            "\uf242",
+            "\uf241",
+            "\uf240"
+        ],
+        "states": {
+            "warning": 25,
+            "critical": 10
+        },
+        "tooltip-format": "{timeTo}"
+    },
+    "custom/notification": {
+        "tooltip": false,
+        "format": "{icon}",
+        "return-type": "json",
+        "escape": true,
+        "format-icons": {
+            "notification": "\uf0f3<span foreground='#f38ba8'><sup>\u25cf</sup></span>",
+            "none": "\uf0f3",
+            "dnd-notification": "\uf1f6<span foreground='#f38ba8'><sup>\u25cf</sup></span>",
+            "dnd-none": "\uf1f6",
+            "inhibited-notification": "\uf0f3<span foreground='#f38ba8'><sup>\u25cf</sup></span>",
+            "inhibited-none": "\uf0f3",
+            "dnd-inhibited-notification": "\uf1f6<span foreground='#f38ba8'><sup>\u25cf</sup></span>",
+            "dnd-inhibited-none": "\uf1f6"
+        },
+        "exec": "swaync-client -swb",
+        "on-click": "swaync-client -t -sw",
+        "on-click-right": "swaync-client -d -sw"
+    },
+    "custom/power": {
+        "format": "\uf011",
+        "tooltip-format": "Lock, log out, suspend, restart, power off",
+        "on-click": "~/.local/bin/sway-power-menu"
+    },
+    "custom/close": {
+        "format": "\uf00d",
+        "tooltip-format": "Close the focused window (right-click: window menu)",
+        "on-click": "swaymsg kill",
+        "on-click-right": "~/.local/bin/sway-window-menu"
+    },
+    "custom/display": {
+        "format": "\uf108",
+        "tooltip-format": "Screens: extend, mirror, only one (Super+Shift+P)",
+        "on-click": "~/.local/bin/sway-display-menu",
+        "on-click-right": "nwg-displays"
+    },
+    "sway/window": {
+        "format": "{title}",
+        "max-length": 60,
+        "icon": true,
+        "icon-size": 16,
+        "rewrite": {
+            "": ""
+        },
+        "tooltip-format": "{title}\nmiddle-click: close \u00b7 right-click: window menu",
+        "on-click-middle": "swaymsg kill",
+        "on-click-right": "~/.local/bin/sway-window-menu"
+    },
+    "bluetooth": {
+        "format": "\uf293",
+        "format-off": "\uf293",
+        "format-disabled": "\uf293",
+        "format-connected": "\uf293 {num_connections}",
+        "format-connected-battery": "\uf293 {device_battery_percentage}%",
+        "tooltip-format": "Bluetooth {status}",
+        "tooltip-format-connected": "{device_enumerate}",
+        "tooltip-format-enumerate-connected": "{device_alias}",
+        "tooltip-format-enumerate-connected-battery": "{device_alias}  {device_battery_percentage}%",
+        "on-click": "~/.local/bin/sway-kit-bluetooth",
+        "on-click-right": "blueman-manager"
+    }
+}

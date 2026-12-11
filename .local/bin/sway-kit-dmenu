@@ -1,0 +1,9 @@
+#!/bin/sh
+# Menu helper for the kit: rofi with the Mocha theme, fuzzel if rofi is missing.
+# Usage: sway-kit-dmenu PROMPT [extra rofi options]   (reads choices on stdin)
+prompt=${1:-}
+[ $# -gt 0 ] && shift
+if command -v rofi >/dev/null 2>&1; then
+    exec rofi -dmenu -i -p "$prompt" -theme "$HOME/.config/rofi/sway-kit.rasi" "$@"
+fi
+exec fuzzel --dmenu --prompt "$prompt: "

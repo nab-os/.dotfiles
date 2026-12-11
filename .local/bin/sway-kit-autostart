@@ -1,0 +1,121 @@
+#!/usr/bin/python3 -I
+"""Start apps on given workspaces at login.
+
+Reads ~/.config/sway/autostart-workspaces, lines of "WORKSPACE DESKTOP-FILE-ID", e.g.
+    1 org.wezfurlong.wezterm.desktop
+    2 firefox_firefox.desktop
+Every app is started at once; the first new window of each is moved to its workspace.
+With swaysome (workspaces named 11, 12… per screen) "1" means the screen's first one,
+like Super+1. Ends on the first listed workspace.
+"""
+import json
+import os
+import shlex
+import subprocess
+import sys
+import time
+
+import gi
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio  # noqa: E402
+
+try:
+    gi.require_version("GioUnix", "2.0")
+    from gi.repository import GioUnix  # noqa: E402
+    DesktopAppInfo = GioUnix.DesktopAppInfo
+except (ImportError, ValueError):
+    DesktopAppInfo = Gio.DesktopAppInfo
+
+CONFIG = os.path.expanduser(os.environ.get("SWAY_KIT_AUTOSTART", "~/.config/sway/autostart-workspaces"))
+TIMEOUT = 90  # seconds to wait for slow apps (Flatpak, first start of the day…)
+
+
+def swaymsg(*args):
+    out = subprocess.run(["swaymsg", *args], capture_output=True, text=True)
+    return out.stdout
+
+
+def windows():
+    """{con_id: (ident, workspace_num)} for every window currently open."""
+    found = {}
+
+    def walk(node, ws_num):
+        if node.get("type") == "workspace":
+            ws_num = node.get("num", -1)
+        if node.get("pid") is not None and node.get("type") in ("con", "floating_con"):
+            ident = " ".join(filter(None, [node.get("app_id"), (node.get("window_properties") or {}).get("class")]))
+            found[node["id"]] = (ident.lower(), ws_num)
+        for child in node.get("nodes", []) + node.get("floating_nodes", []):
+            walk(child, ws_num)
+
+    walk(json.loads(swaymsg("-t", "get_tree")), -1)
+    return found
+
+
+def names_for(app):
+    """Lower-case names its window may carry: WM class, desktop id, command, app name."""
+    names = {app.get_id().removesuffix(".desktop")}
+    if app.get_startup_wm_class():
+        names.add(app.get_startup_wm_class())
+    words = shlex.split(app.get_commandline() or "")
+    for w in words:
+        if w.startswith("--command="):
+            names.add(w.split("=", 1)[1])
+    if words:
+        names.add(os.path.basename(words[0]))
+    names.add(app.get_name().split()[0])
+    return {n.lower() for n in names if n and n.lower() not in ("flatpak", "env", "sh")}
+
+
+def matches(ident, names):
+    return any(n in ident or (len(ident) > 2 and ident in n) for n in names)
+
+
+def main():
+    entries = []
+    for line in open(CONFIG):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        ws, app_id = line.split(None, 1)
+        app = DesktopAppInfo.new(app_id)
+        if app is None:
+            print(f"sway-kit-autostart: no app {app_id}", file=sys.stderr)
+            continue
+        entries.append({"ws": int(ws), "app": app, "names": names_for(app), "done": False})
+    if not entries:
+        return
+
+    time.sleep(1)  # let swaysome set up the workspaces first
+    before = set(windows())
+    for e in entries:
+        swaymsg("exec", "gio launch " + shlex.quote(e["app"].get_filename()))
+
+    taken = set()
+    deadline = time.time() + TIMEOUT
+    while time.time() < deadline and not all(e["done"] for e in entries):
+        time.sleep(0.5)
+        for con_id, (ident, ws_num) in windows().items():
+            if con_id in before or con_id in taken:
+                continue
+            for e in entries:
+                if not e["done"] and matches(ident, e["names"]):
+                    group = ws_num // 10 if ws_num >= 10 else 0   # swaysome: 11-19 is group 1
+                    target = group * 10 + e["ws"] if group else e["ws"]
+                    swaymsg(f"[con_id={con_id}] move container to workspace number {target}")
+                    e["done"] = True
+                    e["target"] = target
+                    taken.add(con_id)
+                    break
+
+    first = entries[0].get("target")
+    if first is not None:
+        swaymsg(f"workspace number {first}")
+    for e in entries:
+        if not e["done"]:
+            print(f"sway-kit-autostart: no window for {e['app'].get_id()} after {TIMEOUT}s", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
