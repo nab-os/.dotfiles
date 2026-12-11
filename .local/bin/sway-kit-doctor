@@ -52,6 +52,10 @@ gap=$(echo "$outputs" | jq -r '[.[] | select(.active and (.name | startswith("HE
 check "your screens touch (no gap, no overlap)" "[ -z '$gap' ]" \
     "fix the positions in ~/.config/sway/overrides/screens.conf ($gap)"
 
+n_ipad=$(echo "$outputs" | jq '[.[] | select(.active and (.name | startswith("HEADLESS")))] | length')
+check "at most one iPad screen ($n_ipad)" "[ '$n_ipad' -le 1 ]" \
+    "turn iPad mode off and on (it now keeps one virtual screen and removes the others)"
+
 # --- workspaces: the leftmost screen holds 11-19, the next 21-29 (not the order sway lists them)
 wsbad=$(swaymsg -t get_workspaces | jq -r --argjson outs "$(echo "$outputs" | jq '[.[] | select(.active and (.name | startswith("HEADLESS") | not) and .rect.x < 10000)] | sort_by(.rect.x) | map(.name)')" \
     '[.[] | select(.num >= 0) | . as $w | ($outs | index($w.output)) as $i | select($i != null and (($w.num / 10 | floor) != $i + 1)) | "\($w.name) on \($w.output)"] | join(", ")')

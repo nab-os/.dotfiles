@@ -26,11 +26,21 @@ on)
         note "No access to /dev/uinput yet: run  sudo sh ~/sway-pc4-1010-d/finish-install.sh"; exit 1
     fi
     [ -x "$W/weylus" ] || { note "Weylus is not installed in $W"; exit 1; }
-    outputs > "$state.before"
-    swaymsg create_output >/dev/null
-    sleep 0.3
-    out=$(outputs | grep -vxF -f "$state.before" | head -1)
-    rm -f "$state.before"
+    # Reuse a virtual screen that is already there (Weylus was restarted, or the state was lost):
+    # a second one would sit at the same place, with the windows on one and Weylus, the bar's
+    # panels and the on-screen keyboard on the other.
+    out=$(outputs | grep '^HEADLESS-' | head -1)
+    for extra in $(outputs | grep '^HEADLESS-' | sed 1d); do
+        swaymsg "[workspace=\"^999:iPad\$\"] move workspace to output $out" >/dev/null 2>&1
+        swaymsg "output $extra unplug" >/dev/null
+    done
+    if [ -z "$out" ]; then
+        outputs > "$state.before"
+        swaymsg create_output >/dev/null
+        sleep 0.3
+        out=$(outputs | grep -vxF -f "$state.before" | head -1)
+        rm -f "$state.before"
+    fi
     [ -n "$out" ] || { note "Could not create the iPad screen"; exit 1; }
     echo "$out" > "$state"
     swaymsg "output $out resolution $resolution position 10000 0" >/dev/null
