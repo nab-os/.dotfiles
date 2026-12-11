@@ -15,9 +15,35 @@ resolution=2388x1668   # iPad Pro 11", page opened as a Home Screen app (full sc
 resolution=${IPAD_RESOLUTION:-$resolution}
 note() { notify-send -i tablet "iPad" "$1" 2>/dev/null || true; }
 outputs() { swaymsg -t get_outputs | jq -r '.[].name'; }
+# Your desk screen: the leftmost real one (SWAY_KIT_GROUPS_ALL: sway-kit-testbed, all headless)
+desk() { swaymsg -t get_outputs | jq -r --arg all "${SWAY_KIT_GROUPS_ALL:-}" '[.[] | select(.active and .rect.x < 10000 and ($all != "" or (.name | startswith("HEADLESS") | not)))] | sort_by(.rect.x) | .[0].name // empty'; }
+# The iPad's workspace goes with its screen: parked on the desk screen while iPad mode is off
+# (sway would drop it on any screen, the TV), brought back when it is on. Real screens then
+# show a workspace of their own group again (a new or removed screen leaves strays like "1").
+park() {    # park IPAD_OUTPUT: before that screen is removed
+    d=$(desk); [ -n "$d" ] || return 0
+    here=$(swaymsg -t get_outputs | jq -r '.[] | select(.focused) | .name')
+    shown=$(swaymsg -t get_outputs | jq -r --arg o "$d" '.[] | select(.name == $o) | .current_workspace')
+    swaymsg "[workspace=\"^999:iPad\$\"] move workspace to output $d" >/dev/null 2>&1
+    swaymsg "output $1 unplug" >/dev/null 2>&1
+    # keep looking at what you were looking at; the app is one click away ("iPad" in the bar)
+    [ -n "$shown" ] && swaymsg "focus output $d; workspace \"$shown\"" >/dev/null 2>&1
+    "$HOME/.local/bin/sway-kit-groups" >/dev/null 2>&1
+    case $here in "$1"|"") ;; *) swaymsg "focus output $here" >/dev/null 2>&1 ;; esac
+}
+place() {   # place IPAD_OUTPUT: the iPad workspace onto it
+    here=$(swaymsg -t get_outputs | jq -r '.[] | select(.focused) | .name')
+    swaymsg "[workspace=\"^999:iPad\$\"] move workspace to output $1" >/dev/null 2>&1
+    # Numbered as well as named: swaysome (Super+number) crashes on a workspace without a number
+    swaymsg "focus output $1; workspace 999:iPad" >/dev/null
+    "$HOME/.local/bin/sway-kit-groups" >/dev/null 2>&1
+    case $here in "$1"|"") ;; *) swaymsg "focus output $here" >/dev/null 2>&1 ;; esac
+}
 running() { pgrep -f '[w]eylus --no-gui --wayland-support' >/dev/null; }
 
 case ${1:-status} in
+_park) park "$2" ;;      # for sway-kit-testbed
+_place) place "$2" ;;
 status)
     if [ -f "$state" ] && running; then echo true; else echo false; fi ;;
 on)
@@ -54,9 +80,7 @@ on)
     for d in Stylus Touch Mouse; do
         swaymsg "input \"5889:5889:Weylus_${d}_-_ipad\" map_to_output $out" >/dev/null
     done
-    here=$(swaymsg -t get_outputs | jq -r '.[] | select(.focused) | .name')
-    # Numbered as well as named: swaysome (Super+number) crashes on a workspace without a number
-    swaymsg "focus output $out; workspace 999:iPad; focus output $here" >/dev/null
+    place "$out"
     # Screen sharing picks the iPad screen by itself while this is on
     [ -f "$xdpw" ] && cp "$xdpw" "$state.xdpw"
     mkdir -p "$(dirname "$xdpw")"
@@ -77,12 +101,11 @@ off)
     systemctl --user stop sway-kit-weylus.service sway-kit-seat-guard.service 2>/dev/null
     pkill -f '[w]eylus --no-gui --wayland-support'
     if [ -f "$state" ]; then
-        swaymsg "output $(cat "$state") unplug" >/dev/null 2>&1
+        park "$(cat "$state")"
         rm -f "$state"
     fi
     if [ -f "$state.xdpw" ]; then mv "$state.xdpw" "$xdpw"; systemctl --user restart xdg-desktop-portal-wlr.service 2>/dev/null; fi
-    # No sway reload: it would re-apply the saved screen layout (undoing a mirror) and remove the
-    # now device-less "ipad" seat, which WezTerm can't cope with. The idle seat is harmless and
-    # is reused by the next "on".
+    # No sway reload: it would re-apply the saved screen layout (undoing a mirror). The "ipad"
+    # seat stays (it is in the config) and is reused by the next "on".
     note "iPad off" ;;
 esac

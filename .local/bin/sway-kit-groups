@@ -7,7 +7,7 @@
 #   sway-kit-groups fix    also move already-open workspaces of each group back to its screen
 # (the iPad's virtual screen keeps its own "iPad" workspace; SWAY_KIT_GROUPS_ALL=1 includes
 # headless screens, for sway-kit-testbed)
-outs=$(swaymsg -t get_outputs | jq -r --arg all "${SWAY_KIT_GROUPS_ALL:-}" '[.[] | select(.active and ($all != "" or ((.name | startswith("HEADLESS") | not) and .rect.x < 10000)))] | sort_by(.rect.x) | .[].name')
+outs=$(swaymsg -t get_outputs | jq -r --arg all "${SWAY_KIT_GROUPS_ALL:-}" '[.[] | select(.active and .rect.x < 10000 and ($all != "" or (.name | startswith("HEADLESS") | not)))] | sort_by(.rect.x) | .[].name')
 g=0; first=""
 for o in $outs; do
     g=$((g + 1)); [ -n "$first" ] || first=$o
