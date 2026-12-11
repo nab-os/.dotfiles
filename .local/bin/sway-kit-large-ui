@@ -117,6 +117,11 @@ def toggle():
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     with open(STATE, "w") as f:
         f.write("".join(f"{i}\n" for i in sorted(keep)))
+    # waybar runs a click on the button press: rescaling at once rebuilds the bar before the
+    # release arrives, and GTK then sends every later click on that bar to this icon. Wait
+    # until the button is up.
+    import time
+    time.sleep(0.5)
     set_scale(focused, large)
     relayout()
     subprocess.run(["pkill", f"-RTMIN+{SIGNAL}", "-x", "waybar"])
