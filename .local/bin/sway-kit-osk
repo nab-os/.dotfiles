@@ -54,8 +54,8 @@ case ${1:-status} in
         running && { stop; refresh; } ;;
     status)
         if running; then
-            printf '{"text": "\\uf11c", "class": "on", "tooltip": "On-screen keyboard: on (pops up in text fields)\\nclick: off · right-click: show / hide now"}\n'
+            printf '{"text": "\\uf25a", "class": "on", "tooltip": "On-screen keyboard: on (pops up in text fields)\\nclick: off · right-click: show / hide now"}\n'
         else
-            printf '{"text": "\\uf11c", "class": "off", "tooltip": "On-screen keyboard: off\\nclick: on (pops up in text fields) · right-click: show it now"}\n'
+            printf '{"text": "\\uf25a", "class": "off", "tooltip": "On-screen keyboard: off\\nclick: on (pops up in text fields) · right-click: show it now"}\n'
         fi ;;
 esac
