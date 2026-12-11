@@ -10,7 +10,8 @@ Super+Tab: every open window as a thumbnail, in workspace order, on the focused 
 Sway 1.11 can only capture whole screens, so windows on hidden workspaces can't be pictured live:
 "watch" (started with sway) keeps a picture of each window from the last time it was on screen,
 refreshed whenever focus or a title changes (never while a window is fullscreen, so games don't
-stutter). Windows on screen are captured afresh when the overview opens.
+stutter). Opening uses those pictures as they are (fast); a visible window the watcher has not
+pictured yet is captured then.
 """
 import json
 import os
@@ -507,7 +508,11 @@ def main():
     try:
         tree = sway_json("-t", "get_tree")
         wins = windows(tree) if tree else []
-        capture(wins)                            # windows on screen: fresh pictures
+        # The watcher keeps every window's picture current (focus, title changes): grabbing the
+        # screens again here cost ~140 ms of the opening. Only windows it has not seen yet.
+        missing = [w for w in wins if w["visible"] and not os.path.exists(os.path.join(CACHE, f"{w['id']}.png"))]
+        if missing:
+            capture(missing)
         prune(wins)
         provider = Gtk.CssProvider()
         provider.load_from_data(CSS)
