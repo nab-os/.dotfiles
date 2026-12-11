@@ -34,12 +34,13 @@ on)
     [ -n "$out" ] || { note "Could not create the iPad screen"; exit 1; }
     echo "$out" > "$state"
     swaymsg "output $out resolution $resolution position 10000 0" >/dev/null
-    for d in Stylus Touch Mouse; do
+    # All of the iPad's devices on its own seat, the keyboard too: it types into the iPad user's
+    # window. (On your seat sway grouped it with your keyboard, and a key the page left "down"
+    # there, Backspace, blocked that key on yours. WezTerm, which could not stand a keyboard on a
+    # second seat, is no longer the terminal.)
+    for d in Stylus Touch Mouse Keyboard; do
         swaymsg "seat ipad attach \"5889:5889:Weylus_${d}_-_ipad\"" >/dev/null
     done
-    # The iPad's keyboard joins YOUR seat: a keyboard on the iPad seat made WezTerm (focused by
-    # both seats) take it as its only keyboard, so your real keyboard stopped typing there.
-    swaymsg 'seat seat0 attach "5889:5889:Weylus_Keyboard_-_ipad"' >/dev/null
     for d in Stylus Touch Mouse; do
         swaymsg "input \"5889:5889:Weylus_${d}_-_ipad\" map_to_output $out" >/dev/null
     done

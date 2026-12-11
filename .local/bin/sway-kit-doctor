@@ -20,11 +20,11 @@ seats=$(swaymsg -t get_seats); outputs=$(swaymsg -t get_outputs); inputs=$(swaym
 check "your seat (seat0) has a keyboard and a pointer" \
     "echo '$seats' | jq -e '.[] | select(.name == \"seat0\") | ([.devices[] | select(.type == \"keyboard\")] | length > 0) and ([.devices[] | select(.type == \"pointer\")] | length > 0)'" \
     "swaymsg 'seat seat0 fallback true'   (devices on no seat: nothing on the desk responds)"
-# (the iPad's on-screen keyboard, a virtual one, is expected there; a real or Weylus keyboard is not:
-# WezTerm then listened to it instead of yours)
-check "no other seat has a real keyboard" \
-    "echo '$seats' | jq -e '[.[] | select(.name != \"seat0\") | .devices[] | select(.type == \"keyboard\" and (.identifier | startswith(\"0:0:\") | not))] | length == 0'" \
-    "swaymsg 'seat seat0 attach \"<that keyboard>\"' then 'swaymsg reload' (only a reload detaches it from the other seat)"
+# (sway groups keyboards that share a layout: a key the Weylus page left "down" then blocks that
+# key on your own keyboard. Its keyboard belongs on the iPad's seat.)
+check "the iPad's keyboard (Weylus) is not on your seat" \
+    "echo '$seats' | jq -e '[.[] | select(.name == \"seat0\") | .devices[] | select(.identifier | test(\"Weylus_Keyboard\"))] | length == 0'" \
+    "swaymsg reload, then turn iPad mode off and on (only a reload drops the old 'attach to seat0' rule)"
 first=$(WAYLAND_DEBUG=1 timeout 2 wl-paste -l 2>&1 >/dev/null | sed -n 's/.*wl_seat#[0-9]*\.name("\(.*\)").*/\1/p' | head -1)
 check "seat0 is the first seat announced (the on-screen keyboard takes the first)" "[ '$first' = seat0 ]" \
     "in ~/.config/sway/kit/90-fixes.conf the 'seat seat0 …' line must come before 'seat ipad …', then log out and in (first is: ${first:-none})"
