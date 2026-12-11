@@ -44,7 +44,7 @@ window#waybar { background: transparent; color: @text; }
 
 #clock { font-weight: 600; padding: 0 14px; }
 
-#tray, #custom-display, #language, #idle_inhibitor, #backlight, #pulseaudio, #bluetooth,
+#tray, #custom-display, #custom-lights, #language, #idle_inhibitor, #backlight, #pulseaudio, #bluetooth,
 #network, #battery, #custom-notification, #custom-power { padding: 0 9px; }
 #language { color: @overlay0; }
 #idle_inhibitor.activated { color: @peach; }
@@ -79,3 +79,5 @@ window#waybar.empty #window { padding: 0; }
 #windows { padding: 0 6px; }
 #mpris { color: @subtext0; padding: 0 14px; margin-left: 8px; }
 #mpris.playing { color: @mauve; }
+#custom-lights { color: @overlay0; }
+#custom-lights.on { color: @yellow; }

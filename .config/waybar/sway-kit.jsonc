@@ -119,6 +119,7 @@
         "tray",
         "idle_inhibitor",
         "custom/display",
+        "custom/lights",
         "sway/language",
         "network",
         "bluetooth",
@@ -315,5 +316,15 @@
             "sway/window",
             "custom/close"
         ]
+    },
+    "custom/lights": {
+        "exec": "~/.local/bin/sway-kit-lights status",
+        "return-type": "json",
+        "interval": 10,
+        "signal": 8,
+        "on-click": "~/.local/bin/sway-kit-lights menu",
+        "on-click-right": "~/.local/bin/sway-kit-lights off",
+        "on-scroll-up": "~/.local/bin/sway-kit-lights dim up",
+        "on-scroll-down": "~/.local/bin/sway-kit-lights dim down"
     }
 }

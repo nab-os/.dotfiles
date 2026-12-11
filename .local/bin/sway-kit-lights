@@ -1,0 +1,250 @@
+#!/usr/bin/python3 -I
+"""Home Assistant lights from the bar:  sway-kit-lights [menu|status|dim up|dim down|off|setup]
+
+  menu      scenes, then each light (state, brightness). Click: toggle a light / activate a
+            scene; right-click (Alt+P): brightness and colour for that light. Reopens after
+            each action; Escape closes.
+  status    JSON for waybar's custom/lights: a bulb with the number of lights on.
+  dim up|down   brighten / dim the lights that are on (scroll on the bar icon).
+  off       turn every light off (right-click on the bar icon).
+  setup     ask for a Home Assistant long-lived access token and keep it in the GNOME keyring
+            (Home Assistant: your profile > Security > Long-lived access tokens).
+
+Server: ~/.config/sway-kit/home-assistant-url (one line), default http://192.168.0.121:8123.
+The token never goes into a file. Test without a server: SWAY_KIT_LIGHTS_FAKE=states.json
+(GET /api/states output); actions are then printed instead of sent.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+import gi
+
+gi.require_version("Secret", "1")
+from gi.repository import Secret  # noqa: E402
+
+URL_FILE = os.path.expanduser("~/.config/sway-kit/home-assistant-url")
+DMENU = os.environ.get("SWAY_KIT_DMENU", os.path.expanduser("~/.local/bin/sway-kit-dmenu"))
+FAKE = os.environ.get("SWAY_KIT_LIGHTS_FAKE")
+SCHEMA = Secret.Schema.new("local.sway-kit.home-assistant", Secret.SchemaFlags.NONE,
+                           {"service": Secret.SchemaAttributeType.STRING})
+BULB, BULB_OFF = chr(0xf0eb), chr(0xf0eb)          # FontAwesome lightbulb
+COLOURS = [  # label, service data (Catppuccin Mocha accents + whites)
+    ("Warm white", {"color_temp_kelvin": 2700}), ("Neutral white", {"color_temp_kelvin": 4000}),
+    ("Cool white", {"color_temp_kelvin": 6000}), ("Mauve", {"rgb_color": [203, 166, 247]}),
+    ("Pink", {"rgb_color": [245, 194, 231]}), ("Peach", {"rgb_color": [250, 179, 135]}),
+    ("Teal", {"rgb_color": [148, 226, 213]}), ("Blue", {"rgb_color": [137, 180, 250]}),
+    ("Red", {"rgb_color": [243, 139, 168]}),
+]
+
+
+def base_url():
+    try:
+        return open(URL_FILE).read().strip().rstrip("/") or "http://192.168.0.121:8123"
+    except OSError:
+        return "http://192.168.0.121:8123"
+
+
+def token():
+    return Secret.password_lookup_sync(SCHEMA, {"service": "home-assistant"}, None)
+
+
+def api(method, path, data=None):
+    if FAKE:
+        if method == "GET":
+            return json.load(open(FAKE))
+        print(f"{method} {path} {json.dumps(data)}")
+        return []
+    tok = token()
+    if not tok:
+        raise PermissionError("no token")
+    req = urllib.request.Request(base_url() + path, method=method,
+                                 data=json.dumps(data).encode() if data is not None else None,
+                                 headers={"Authorization": f"Bearer {tok}",
+                                          "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.load(r)
+
+
+def call(domain, service, data):
+    result = api("POST", f"/api/services/{domain}/{service}", data)
+    time.sleep(0.4)                            # let Home Assistant apply it before re-reading
+    subprocess.run(["pkill", "-RTMIN+8", "-x", "waybar"])   # refresh the bar icon now
+    return result
+
+
+def name(state):
+    return state.get("attributes", {}).get("friendly_name") or state["entity_id"]
+
+
+def lights(states):
+    return sorted((s for s in states if s["entity_id"].startswith("light.")
+                   and s.get("state") != "unavailable"), key=name)
+
+
+def scenes(states):
+    return sorted((s for s in states if s["entity_id"].startswith("scene.")), key=name)
+
+
+def percent(state):
+    b = state.get("attributes", {}).get("brightness")
+    return round(b * 100 / 255) if b is not None else None
+
+
+def esc(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def note(text):
+    subprocess.run(["notify-send", "-a", "Lights", "-i", "display-brightness-high-symbolic", "-t", "2500", "Lights", text])
+
+
+def pick(prompt, rows, extra=()):
+    """rows: [(text, icon)] -> (index or None, rofi exit code)."""
+    data = "".join(f"{t}\0icon\x1f{i}\n" for t, i in rows)
+    p = subprocess.run([DMENU, prompt, "-format", "i", "-markup-rows", *extra],
+                       input=data, capture_output=True, text=True)
+    out = p.stdout.strip()
+    return (int(out) if out.isdigit() else None), p.returncode
+
+
+def light_options(state):
+    pct = percent(state)
+    rows = [(f"<b>{esc(name(state))}</b>  <span alpha='60%'>{state['state']}"
+             f"{f' · {pct}%' if pct is not None else ''}</span>", "display-brightness-high-symbolic"),
+            ("Brightness 10%", "display-brightness-low-symbolic"),
+            ("Brightness 30%", "display-brightness-low-symbolic"),
+            ("Brightness 60%", "display-brightness-medium-symbolic"),
+            ("Brightness 100%", "display-brightness-high-symbolic")]
+    modes = state.get("attributes", {}).get("supported_color_modes") or []
+    colours = [c for c in COLOURS if ("color_temp_kelvin" in c[1] and "color_temp" in modes)
+               or ("rgb_color" in c[1] and set(modes) & {"rgb", "rgbw", "rgbww", "hs", "xy"})]
+    rows += [(f"<span foreground='{'#%02x%02x%02x' % tuple(c[1]['rgb_color']) if 'rgb_color' in c[1] else '#f9e2af'}'>●</span>  {c[0]}",
+              "color-select-symbolic") for c in colours]
+    i, _ = pick(name(state), rows)
+    if i is None or i == 0:
+        return
+    eid = {"entity_id": state["entity_id"]}
+    if i <= 4:
+        call("light", "turn_on", {**eid, "brightness_pct": [10, 30, 60, 100][i - 1]})
+    else:
+        call("light", "turn_on", {**eid, **colours[i - 5][1]})
+
+
+def menu():
+    while True:
+        try:
+            states = api("GET", "/api/states")
+        except PermissionError:
+            if setup():
+                continue
+            return
+        except (urllib.error.URLError, OSError) as e:
+            note(f"Home Assistant unreachable ({base_url()}): {e}")
+            return
+        sc, li = scenes(states), lights(states)
+        rows, acts = [], []
+        for s in sc:
+            rows.append((f"{esc(name(s))}  <span alpha='55%'>scene</span>", "preferences-desktop-theme"))
+            acts.append(("scene", s))
+        on = []
+        for s in li:
+            pct = percent(s)
+            if s["state"] == "on":
+                on.append(len(rows))
+                rows.append((f"<b>{esc(name(s))}</b>  <span alpha='70%'>on"
+                             f"{f' · {pct}%' if pct is not None else ''}</span>", "display-brightness-high-symbolic"))
+            else:
+                rows.append((f"{esc(name(s))}  <span alpha='50%'>off</span>", "display-brightness-off-symbolic"))
+            acts.append(("light", s))
+        rows.append(("Home Assistant…", "applications-internet-symbolic"))
+        acts.append(("web", None))
+        extra = ("-a", ",".join(map(str, on))) if on else ()
+        i, code = pick("Lights", rows, extra)
+        if i is None:
+            return
+        kind, s = acts[i]
+        if kind == "web":
+            subprocess.Popen(["xdg-open", base_url()])
+            return
+        if kind == "scene":
+            call("scene", "turn_on", {"entity_id": s["entity_id"]})
+        elif code == 10:                       # right-click / Alt+P: options for this light
+            light_options(s)
+        else:
+            call("light", "toggle", {"entity_id": s["entity_id"]})
+
+
+def status():
+    try:
+        li = lights(api("GET", "/api/states"))
+    except PermissionError:
+        print(json.dumps({"text": BULB_OFF, "class": "setup",
+                          "tooltip": "Lights: click to connect Home Assistant"}))
+        return
+    except (urllib.error.URLError, OSError, ValueError):
+        print(json.dumps({"text": "", "class": "offline", "tooltip": ""}))
+        return
+    on = [s for s in li if s["state"] == "on"]
+    tip = "\n".join(f"{name(s)}{f'  {percent(s)}%' if percent(s) is not None else ''}" for s in on)
+    print(json.dumps({"text": f"{BULB} {len(on)}" if on else BULB_OFF, "class": "on" if on else "off",
+                      "tooltip": (tip or "All lights off") + "\nclick: lights · scroll: dim · right-click: all off"}))
+
+
+def dim(direction):
+    try:
+        on = [s["entity_id"] for s in lights(api("GET", "/api/states")) if s["state"] == "on"]
+    except (PermissionError, urllib.error.URLError, OSError):
+        return
+    if on:
+        call("light", "turn_on", {"entity_id": on, "brightness_step_pct": 10 if direction == "up" else -10})
+
+
+def all_off():
+    try:
+        on = [s["entity_id"] for s in lights(api("GET", "/api/states")) if s["state"] == "on"]
+    except (PermissionError, urllib.error.URLError, OSError):
+        return
+    if on:
+        call("light", "turn_off", {"entity_id": on})
+
+
+def setup():
+    p = subprocess.run([DMENU, "Home Assistant token", "-password", "-l", "0", "-theme-str",
+                        'entry { placeholder: "Long-lived access token (profile > Security)"; } '
+                        'listview { enabled: false; } window { padding: 42% 30% 49% 30%; }'],
+                       input="", capture_output=True, text=True)
+    tok = p.stdout.strip()
+    if not tok:
+        return False
+    Secret.password_store_sync(SCHEMA, {"service": "home-assistant"}, Secret.COLLECTION_DEFAULT,
+                               "Home Assistant token (sway-kit-lights)", tok, None)
+    try:
+        api("GET", "/api/")
+        note("Connected to Home Assistant")
+        return True
+    except (urllib.error.URLError, OSError) as e:
+        note(f"Token saved, but Home Assistant answered: {e}")
+        return False
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "menu"
+    if cmd == "status":
+        status()
+    elif cmd == "dim":
+        dim(sys.argv[2] if len(sys.argv) > 2 else "up")
+    elif cmd == "off":
+        all_off()
+    elif cmd == "setup":
+        setup()
+    else:
+        menu()
+
+
+if __name__ == "__main__":
+    main()
