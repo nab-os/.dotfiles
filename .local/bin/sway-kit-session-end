@@ -1,0 +1,33 @@
+#!/bin/sh
+# Run by sway-gnome-session right after sway exits (logout, crash): leave nothing of this
+# session behind, so the next login starts clean.
+#   - systemd's user manager outlives the session and kept the old display's address: services
+#     started early at the next login (the GTK portal) used it and failed, and the bar hung.
+#   - helpers that don't need the display (battery and phone-file watchers, waiting
+#     notifications, the mixer's listener) lived on, once more per login, and kept the old
+#     login session from ever closing.
+# Only processes of THIS login session's cgroup are ended, and only known desktop helpers by
+# name: anything else you started from it (background jobs, servers) is left alone.
+[ -f "${XDG_RUNTIME_DIR:-/tmp}/sway-kit-ipad" ] && "$HOME/.local/bin/sway-kit-ipad" off >/dev/null 2>&1
+
+systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY SWAYSOCK I3SOCK 2>/dev/null
+systemctl --user stop xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-wlr \
+    xdg-desktop-portal-luminous sway-kit-weylus sway-kit-seat-guard sway-kit-lights-follow 2>/dev/null
+
+scope=$(sed -n 's/^0:://p' /proc/self/cgroup)
+case $scope in
+    */session-*.scope)
+        for p in $(cat "/sys/fs/cgroup$scope/cgroup.procs" 2>/dev/null); do
+            [ "$p" = "$$" ] || [ "$p" = "$PPID" ] && continue
+            comm=$(cat "/proc/$p/comm" 2>/dev/null) || continue
+            case $comm in
+                sway-kit-*|sway-screenshot|sway-display-me*|sway-window-*|sway-clipboard|sway-power-menu|\
+                notify-send|pactl|swaync-client|swaync|wvkbd-mobintl|mpvpaper|swayidle|swaybg|wl-paste|\
+                autotiling|gammastep|swayosd-server|waybar|wl-mirror|rofi|wlogout)
+                    kill "$p" 2>/dev/null ;;
+                sh|dash)   # wrappers: sh -c ~/.local/bin/sway-kit-…
+                    tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q '/\.local/bin/sway-' && kill "$p" 2>/dev/null ;;
+            esac
+        done ;;
+esac
+exit 0

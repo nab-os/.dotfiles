@@ -30,4 +30,6 @@ status=$?
 # sway has exited: stop the session's services (notification centre, autostart apps…) so the
 # next login starts them fresh. The user manager itself can outlive the session.
 systemctl --user stop sway-session.target graphical-session.target 2>/dev/null
+# and clear what would leak into the next login (stale display address, leftover helpers)
+[ -x "$HOME/.local/bin/sway-kit-session-end" ] && "$HOME/.local/bin/sway-kit-session-end"
 exit $status

@@ -23,7 +23,8 @@ esac
 wl-copy --type image/png < "$file"
 # Notification with buttons, answered in the background so the key is free again at once
 (
-    choice=$(notify-send -a Screenshot -i "$file" --wait -A edit=Annotate -A folder="Show in folder" \
+    # at most 5 minutes: if the notification is never answered (or swaync restarts) don't wait forever
+    choice=$(timeout 300 notify-send -a Screenshot -i "$file" --wait -A edit=Annotate -A folder="Show in folder" \
         "Screenshot copied" "$(basename "$file")" 2>/dev/null) || exit 0
     case $choice in
         edit) swappy -f "$file" -o "$file" ;;

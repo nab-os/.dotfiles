@@ -28,9 +28,13 @@ def announce(path):
 
     def ask():
         name = os.path.basename(path)
-        p = subprocess.run(["notify-send", "-a", "KDE Connect", "-i", "kdeconnect", "--wait",
-                            "-A", "open=Open", "-A", "folder=Show in folder",
-                            "File received from your phone", name], capture_output=True, text=True)
+        try:                                # 5 minutes at most: never wait forever on a click
+            p = subprocess.run(["notify-send", "-a", "KDE Connect", "-i", "kdeconnect", "--wait",
+                                "-A", "open=Open", "-A", "folder=Show in folder",
+                                "File received from your phone", name],
+                               capture_output=True, text=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            return
         choice = p.stdout.strip()
         if choice == "open":
             subprocess.Popen(["xdg-open", path])

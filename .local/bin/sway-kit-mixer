@@ -312,6 +312,8 @@ class Mixer(kit.Panel):
 
     def listen(self):
         proc = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, text=True)
+        import atexit
+        atexit.register(proc.kill)             # don't leave it behind when the panel closes
         for line in proc.stdout:
             if any(k in line for k in ("sink", "source", "server")):
                 GLib.idle_add(self.soon)
