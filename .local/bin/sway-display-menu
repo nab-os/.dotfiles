@@ -1,12 +1,15 @@
 #!/bin/sh
 # Super+Shift+P, display key, screen button in the bar: arrange two screens in one click.
 # A grid of big buttons like the power menu (wlogout), each with a picture of the layout:
-#   extend-ab | extend-ba | mirror-ab | mirror-ba | only-a | only-b
-# (or run with one of those). Works with a laptop (its panel is "A") or two desktop screens.
+#   Extend A | B     Only A     Display settings…
+#   Mirror A → B     Only B     Cancel
+# "A" is the laptop panel or, on a desktop, the first screen by name (DP-3 before HDMI-A-1).
+# The grid is sized from the screen it opens on (a TV at 1.5x is only 1280x720).
+# Or run with a mode: extend-ab | extend-ba | mirror-ab | mirror-ba | only-a | only-b
 set -eu
 outputs=$(swaymsg -t get_outputs)
 # All connected screens (not the iPad's virtual one), laptop panel first, then by name
-names=$(echo "$outputs" | jq -r '[.[] | select(.name | startswith("HEADLESS") | not)]
+names=$(echo "$outputs" | jq -r --arg all "${SWAY_KIT_DISPLAY_ALL:-}" '[.[] | select($all != "" or (.name | startswith("HEADLESS") | not))]
     | sort_by((.name | test("^(eDP|LVDS)") | not), .name) | .[].name')
 a=$(echo "$names" | sed -n 1p)
 b=$(echo "$names" | sed -n 2p)
@@ -23,25 +26,30 @@ if [ -z "${1:-}" ]; then
     if command -v wlogout >/dev/null 2>&1 && [ -d "$icons" ]; then
         # layout and style generated for the screens connected right now
         # wlogout fills its grid column by column: each column pairs a layout with its reverse
+        # wlogout fills its grid column by column: 3 columns of 2
         {
             printf '{ "label": "extend-ab", "action": "%s extend-ab", "text": "Extend   %s | %s", "keybind": "1" }\n' "$me" "$a" "$b"
-            printf '{ "label": "extend-ba", "action": "%s extend-ba", "text": "Extend   %s | %s", "keybind": "4" }\n' "$me" "$b" "$a"
             printf '{ "label": "mirror-ab", "action": "%s mirror-ab", "text": "Mirror   %s → %s", "keybind": "2" }\n' "$me" "$a" "$b"
-            printf '{ "label": "mirror-ba", "action": "%s mirror-ba", "text": "Mirror   %s → %s", "keybind": "5" }\n' "$me" "$b" "$a"
             printf '{ "label": "only-a", "action": "%s only-a", "text": "Only %s", "keybind": "3" }\n' "$me" "$a"
-            printf '{ "label": "only-b", "action": "%s only-b", "text": "Only %s", "keybind": "6" }\n' "$me" "$b"
+            printf '{ "label": "only-b", "action": "%s only-b", "text": "Only %s", "keybind": "4" }\n' "$me" "$b"
             printf '{ "label": "settings", "action": "nwg-displays", "text": "Display settings…", "keybind": "s" }\n'
             printf '{ "label": "cancel", "action": "true", "text": "Cancel", "keybind": "c" }\n'
         } > "$run/sway-kit-screens-layout"
-        sed "s|@ICONS@|$icons|g" "$HOME/.config/wlogout/sway-kit-screens.css" > "$run/sway-kit-screens.css"
-        exec wlogout -l "$run/sway-kit-screens-layout" -C "$run/sway-kit-screens.css" -b 4 -T 280 -B 280 -L 200 -R 200
+        # buttons and margins from the size of the screen the menu opens on (the focused one)
+        set -- $(echo "$outputs" | jq -r '.[] | select(.focused) | "\(.rect.width) \(.rect.height)"')
+        W=${1:-1920}; H=${2:-1080}
+        bw=$((W * 22 / 100)); [ "$bw" -gt 340 ] && bw=340      # button width
+        bh=$((bw * 66 / 100))                                    # and height
+        mx=$(( (W - 3 * bw) / 2 )); my=$(( (H - 2 * bh) / 2 ))
+        sed -e "s|@ICONS@|$icons|g" -e "s|@MINW@|$((bw - 24))|g" "$HOME/.config/wlogout/sway-kit-screens.css" > "$run/sway-kit-screens.css"
+        exec wlogout -l "$run/sway-kit-screens-layout" -C "$run/sway-kit-screens.css" -b 3 -T "$my" -B "$my" -L "$mx" -R "$mx"
     fi
     # no wlogout: a plain menu
-    choice=$(printf '%s\n' "Extend: $a | $b" "Extend: $b | $a" "Mirror: $a → $b" "Mirror: $b → $a" "Only $a" "Only $b" \
+    choice=$(printf '%s\n' "Extend: $a | $b" "Mirror: $a → $b" "Only $a" "Only $b" \
         | ~/.local/bin/sway-kit-dmenu Screens) || exit 0
     case $choice in
-        "Extend: $a | $b") set -- extend-ab ;; "Extend: $b | $a") set -- extend-ba ;;
-        "Mirror: $a → $b") set -- mirror-ab ;; "Mirror: $b → $a") set -- mirror-ba ;;
+        "Extend: $a | $b") set -- extend-ab ;;
+        "Mirror: $a → $b") set -- mirror-ab ;;
         "Only $a") set -- only-a ;; "Only $b") set -- only-b ;;
     esac
 fi

@@ -11,11 +11,11 @@ button {
     background-repeat: no-repeat;
     background-position: center 40%;
     background-size: 46%;
-    min-width: 300px;
+    min-width: @MINW@px;   /* set by sway-display-menu from the screen's size */
 }
 button:focus, button:hover { background-color: #313244; border-color: #cba6f7; color: #cba6f7; outline-style: none; }
-#extend-ab, #extend-ba { background-image: image(url("@ICONS@/extend.svg")); }
-#mirror-ab, #mirror-ba { background-image: image(url("@ICONS@/mirror.svg")); }
+#extend-ab { background-image: image(url("@ICONS@/extend.svg")); }
+#mirror-ab { background-image: image(url("@ICONS@/mirror.svg")); }
 #only-a { background-image: image(url("@ICONS@/only-left.svg")); }
 #only-b { background-image: image(url("@ICONS@/only-right.svg")); }
 #settings { background-image: image(url("@ICONS@/settings.svg")); }
