@@ -5,6 +5,7 @@
 #   sway-kit-osk show     show / hide it now (turns it on first if needed)
 #   sway-kit-osk status   JSON for waybar's custom/osk
 #   sway-kit-osk login    from the sway config: back on if it was on
+#   sway-kit-osk ipad     from sway-kit-ipad: stops it before iPad mode adds its own seat
 # Squeekboard only follows GNOME's "screen keyboard" setting it finds when it starts, so
 # on/off sets that setting and (re)starts or stops squeekboard. Off also leaves the setting
 # off for GNOME sessions. Layout: your GNOME input sources (bépo…), globe key to switch.
@@ -15,7 +16,18 @@ osk() { busctl --user "$@" sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 2>/dev/null; 
 running() { pgrep -x squeekboard >/dev/null; }
 refresh() { pkill -RTMIN+$SIGNAL -x waybar; }
 
+# Squeekboard puts its input method and virtual keyboard on the LAST seat sway announces. The
+# iPad mode's seat ("ipad") stays until you log out once used: squeekboard would land on it,
+# and your physical keyboard would stop typing. So: never start while another seat exists.
+other_seat() { swaymsg -t get_seats | jq -e 'map(select(.name != "seat0")) | length > 0' >/dev/null; }
+
 start() {
+    if other_seat; then
+        notify-send -a "On-screen keyboard" -i input-keyboard "On-screen keyboard unavailable" \
+            "The iPad seat is still there (it stays until you log out). Log out and back in to use it."
+        rm -f "$state"
+        return 1
+    fi
     gsettings set $key true
     running || setsid squeekboard >/dev/null 2>&1 </dev/null &
     for _ in 1 2 3 4 5 6 7 8 9 10; do osk get-property Visible >/dev/null && break; sleep 0.2; done
@@ -28,16 +40,18 @@ stop() {
 case ${1:-status} in
     toggle)
         if running; then stop; rm -f "$state"
-        else mkdir -p "${state%/*}"; : > "$state"; start; fi
+        else mkdir -p "${state%/*}"; : > "$state"; start || true; fi
         refresh ;;
     show)
-        if ! running; then mkdir -p "${state%/*}"; : > "$state"; start; refresh; fi
+        if ! running; then mkdir -p "${state%/*}"; : > "$state"; start || { refresh; exit 0; }; refresh; fi
         case $(osk get-property Visible) in
             "b true") osk call SetVisible b false ;;
             *) osk call SetVisible b true ;;
         esac ;;
     login)
         [ -e "$state" ] && start ;;
+    ipad)       # iPad mode is starting: squeekboard must not end up on its new seat
+        running && { stop; refresh; } ;;
     status)
         if running; then
             printf '{"text": "\\uf11c", "class": "on", "tooltip": "On-screen keyboard: on (pops up in text fields)\\nclick: off · right-click: show / hide now"}\n'

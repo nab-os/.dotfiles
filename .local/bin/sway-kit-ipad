@@ -34,6 +34,8 @@ on)
     [ -n "$out" ] || { note "Could not create the iPad screen"; exit 1; }
     echo "$out" > "$state"
     swaymsg "output $out resolution $resolution position 10000 0" >/dev/null
+    # the on-screen keyboard (squeekboard) would move onto the new seat and take the keyboard
+    [ -x "$HOME/.local/bin/sway-kit-osk" ] && "$HOME/.local/bin/sway-kit-osk" ipad
     for d in Stylus Touch Mouse Keyboard; do
         swaymsg "seat ipad attach \"5889:5889:Weylus_${d}_-_ipad\"" >/dev/null
     done
