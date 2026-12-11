@@ -19,4 +19,4 @@ button:focus, button:hover { background-color: #313244; border-color: #cba6f7; c
 #reboot   { background-image: image(url("/usr/share/wlogout/icons/reboot.png")); }
 #shutdown { background-image: image(url("/usr/share/wlogout/icons/shutdown.png")); }
 #shutdown:hover, #shutdown:focus { border-color: #f38ba8; color: #f38ba8; }
-#cancel { color: #a6adc8; font-size: 18px; }
+#cancel { color: #a6adc8; font-size: 18px; background-image: image(url("cancel.svg")); }
