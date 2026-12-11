@@ -3,16 +3,16 @@
     sway-kit-large-ui toggle|status|apply
 
   toggle   (--force to skip the safety check below) on the focused screen (the bar's icon focuses its own screen first): normal size
-           <-> 1.25x (windows, bar, panels, everything on that screen). Remembered per screen.
+           <-> 1.5x (windows, bar, panels, everything on that screen). Remembered per screen.
   status   JSON for waybar's custom/large-ui (each bar asks about its own screen).
   apply    at login: sets the remembered sizes.
 
 Screens are remembered by make, model and serial (~/.config/sway-kit/large-ui), so a screen
 keeps its size on another port. Scaling makes a screen narrower for sway, so the screens are
 placed side by side again in their current order (a mirror copy, far away, is left alone).
-Another size: ~/.config/sway-kit/large-ui-scale (one number, e.g. 1.5).
+Another size: ~/.config/sway-kit/large-ui-scale (one number, e.g. 2 or 1.75).
 WezTerm 20240203 crashed when its screen changed scale; the nightly does not (it may draw a bit
-small at fractional sizes). toggle refuses while an old WezTerm, still running after the
+small at 1.25, fine at 1.5). toggle refuses while an old WezTerm, still running after the
 upgrade, has a window on that screen (a notification says so).
 """
 import json
@@ -49,7 +49,7 @@ def large_scale():
     try:
         return float(open(SCALE_FILE).read().strip())
     except (OSError, ValueError):
-        return 1.25
+        return 1.5          # WezTerm (Wayland) draws too small at 1.25, right at 1.5
 
 
 def sway(cmd):
