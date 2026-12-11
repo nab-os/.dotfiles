@@ -4,8 +4,8 @@
 # On: a virtual screen (HEADLESS-n) at the iPad's resolution, far from your screens, with an
 # "iPad" workspace (999:iPad); Weylus's pen/touch/mouse/keyboard ("Weylus … - ipad") get their own seat
 # (own cursor and focus) pinned to that screen; screen sharing hands it to Weylus; Weylus starts.
-# Off: Weylus stops (nothing listens on the network), the screen and the seat go, sharing is
-# normal again. While on, copy/paste may misbehave in some apps (the clipboard is per seat).
+# Off: Weylus stops (nothing listens on the network), the screen goes, sharing is normal again;
+# your own screens are left as they are. While on, copy/paste may misbehave in some apps (the clipboard is per seat).
 set -u
 W=$HOME/.local/opt/weylus
 state=${XDG_RUNTIME_DIR:-/tmp}/sway-kit-ipad
@@ -67,9 +67,8 @@ off)
         rm -f "$state"
     fi
     if [ -f "$state.xdpw" ]; then mv "$state.xdpw" "$xdpw"; systemctl --user restart xdg-desktop-portal-wlr.service 2>/dev/null; fi
-    # The "ipad" seat only goes away on a reload (sway drops seats not in its config files).
-    # It must not linger: the clipboard is per seat, and with two seats some apps (WezTerm…)
-    # attach copies to the wrong one, so Ctrl+Shift+C / Ctrl+C stop working.
-    swaymsg reload >/dev/null 2>&1
+    # No sway reload: it would re-apply the saved screen layout (undoing a mirror) and remove the
+    # now device-less "ipad" seat, which WezTerm can't cope with. The idle seat is harmless and
+    # is reused by the next "on".
     note "iPad off" ;;
 esac
