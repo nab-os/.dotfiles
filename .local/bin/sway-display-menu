@@ -3,8 +3,9 @@
 # Works with a laptop (its panel is listed first) or two desktop screens (e.g. waldorg).
 set -eu
 outputs=$(swaymsg -t get_outputs)
-# All connected screens, laptop panel first, then by name
-names=$(echo "$outputs" | jq -r 'sort_by((.name | test("^(eDP|LVDS)") | not), .name) | .[].name')
+# All connected screens (not the iPad's virtual one), laptop panel first, then by name
+names=$(echo "$outputs" | jq -r '[.[] | select(.name | startswith("HEADLESS") | not)]
+    | sort_by((.name | test("^(eDP|LVDS)") | not), .name) | .[].name')
 a=$(echo "$names" | sed -n 1p)
 b=$(echo "$names" | sed -n 2p)
 if [ -z "$b" ]; then
@@ -26,12 +27,24 @@ side_by_side() {  # side_by_side LEFT RIGHT
     swaymsg "output $1 enable position 0 0" >/dev/null
     swaymsg "output $2 enable position $(width "$1") 0" >/dev/null
 }
+# Mirror: sway can't truly mirror, so the copy (wl-mirror, fullscreen) goes on a screen placed far
+# away, with no shared edge: the pointer stays on the source screen instead of running onto the
+# copy, and focus and pointer go back to the source once the copy is up.
+mirror() {  # mirror SOURCE COPY
+    swaymsg "output $1 enable position 0 0" >/dev/null
+    swaymsg "output $2 enable position 20000 0" >/dev/null
+    wl-mirror --fullscreen-output "$2" "$1" >/dev/null 2>&1 &
+    sleep 0.8
+    swaymsg "focus output $1" >/dev/null
+    r=$(swaymsg -t get_outputs | jq -r --arg o "$1" '.[] | select(.name == $o) | .rect | "\(.x + .width / 2 | floor) \(.y + .height / 2 | floor)"')
+    swaymsg "seat seat0 cursor set $r" >/dev/null
+}
 pkill -x wl-mirror 2>/dev/null || true
 case $choice in
     "Extend: $la | $lb") side_by_side "$a" "$b" ;;
     "Extend: $lb | $la") side_by_side "$b" "$a" ;;
-    "Mirror: $la → $b") side_by_side "$a" "$b"; wl-mirror --fullscreen-output "$b" "$a" >/dev/null 2>&1 & ;;
-    "Mirror: $lb → $a") side_by_side "$b" "$a"; wl-mirror --fullscreen-output "$a" "$b" >/dev/null 2>&1 & ;;
+    "Mirror: $la → $b") mirror "$a" "$b" ;;
+    "Mirror: $lb → $a") mirror "$b" "$a" ;;
     "Only $la") swaymsg "output $a enable position 0 0" >/dev/null; swaymsg "output $b disable" >/dev/null ;;
     "Only $lb") swaymsg "output $b enable position 0 0" >/dev/null; swaymsg "output $a disable" >/dev/null ;;
 esac

@@ -79,8 +79,9 @@ def place(con):
     if here is None:
         return
     ws, output, wins = here
-    if next(w for w in wins if w["id"] == con["id"]).get("type") == "floating_con":
-        return                                 # floating (dialog, rule): stays where it opened
+    me = next(w for w in wins if w["id"] == con["id"])
+    if me.get("type") == "floating_con" or me.get("fullscreen_mode"):
+        return                                 # floating (dialog, rule) or fullscreen (mirror, game): stays
     wins = [w for w in wins if w.get("type") != "floating_con"]   # floating ones don't count
     num = ws.get("num", -1)
     if num < 1 or (output or "").startswith("HEADLESS"):   # named, or the iPad's screen: leave it
