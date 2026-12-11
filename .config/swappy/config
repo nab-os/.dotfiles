@@ -1,0 +1,4 @@
+[Default]
+show_panel=true
+save_dir=$HOME/Screenshots
+save_filename_format=Screenshot from %Y-%m-%d %H-%M-%S.png
