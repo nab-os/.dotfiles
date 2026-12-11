@@ -42,7 +42,9 @@ if [ -z "${1:-}" ]; then
         bh=$((bw * 66 / 100))                                    # and height
         mx=$(( (W - 3 * bw) / 2 )); my=$(( (H - 2 * bh) / 2 ))
         sed -e "s|@ICONS@|$icons|g" -e "s|@MINW@|$((bw - 24))|g" "$HOME/.config/wlogout/sway-kit-screens.css" > "$run/sway-kit-screens.css"
-        exec wlogout -l "$run/sway-kit-screens-layout" -C "$run/sway-kit-screens.css" -b 3 -T "$my" -B "$my" -L "$mx" -R "$mx"
+        # --no-span: only on this screen. Spanning darkens the other screens too, and while
+        # mirroring that dark layer sat on top of the copy, hiding the menu there.
+        exec wlogout --no-span -l "$run/sway-kit-screens-layout" -C "$run/sway-kit-screens.css" -b 3 -T "$my" -B "$my" -L "$mx" -R "$mx"
     fi
     # no wlogout: a plain menu
     choice=$(printf '%s\n' "Extend: $a | $b" "Mirror: $a → $b" "Only $a" "Only $b" \

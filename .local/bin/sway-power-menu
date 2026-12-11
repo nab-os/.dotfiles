@@ -2,7 +2,11 @@
 # Ctrl+Alt+Delete / Super+Shift+E / power button in the bar: lock, log out, suspend, restart, power off.
 if command -v wlogout >/dev/null 2>&1; then
     pkill -x wlogout && exit 0   # pressing it again closes it
-    exec wlogout -l "$HOME/.config/wlogout/sway-kit-layout" -C "$HOME/.config/wlogout/sway-kit.css" -b 6 -T 380 -B 380
+    # margins from the screen it opens on (380 of 1080; the TV at 1.5x is only 720 high)
+    H=$(swaymsg -t get_outputs | jq -r '.[] | select(.focused) | .rect.height'); my=$(( ${H:-1080} * 35 / 100 ))
+    # while mirroring, only on this screen: its dark layer on the copy would hide the menu there
+    span=""; pgrep -x wl-mirror >/dev/null && span=--no-span
+    exec wlogout $span -l "$HOME/.config/wlogout/sway-kit-layout" -C "$HOME/.config/wlogout/sway-kit.css" -b 6 -T "$my" -B "$my"
 fi
 choice=$(printf 'Lock\nLog out\nSuspend\nRestart\nPower off\n' | ~/.local/bin/sway-kit-dmenu Power) || exit 0
 case $choice in
