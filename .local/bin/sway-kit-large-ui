@@ -11,8 +11,9 @@ Screens are remembered by make, model and serial (~/.config/sway-kit/large-ui), 
 keeps its size on another port. Scaling makes a screen narrower for sway, so the screens are
 placed side by side again in their current order (a mirror copy, far away, is left alone).
 Another size: ~/.config/sway-kit/large-ui-scale (one number, e.g. 1.5).
-WezTerm 20240203 crashes when its screen changes scale, so toggle refuses while a WezTerm
-window is on that screen (a notification says so).
+WezTerm 20240203 crashed when its screen changed scale; the nightly does not (it may draw a bit
+small at fractional sizes). toggle refuses while an old WezTerm, still running after the
+upgrade, has a window on that screen (a notification says so).
 """
 import json
 import os
@@ -69,9 +70,18 @@ def set_scale(o, large):
     sway(f"output {o['name']} scale {large_scale() if large else 1}")
 
 
-# Apps that crash when their screen changes scale (WezTerm 20240203 on Wayland: "Error while
-# flushing display: Broken pipe", every window and its shells close)
-FRAGILE = {"org.wezfurlong.wezterm": "WezTerm"}
+# Apps that crash when their screen changes scale: WezTerm 20240203 on Wayland ("Error while
+# flushing display: Broken pipe", every window and its shells close). The nightly survives it,
+# so only an old WezTerm still running after the upgrade (its program file replaced, shown
+# as "(deleted)") counts.
+FRAGILE = {"org.wezfurlong.wezterm": "WezTerm (old version still running: restart it)"}
+
+
+def outdated(pid):
+    try:
+        return os.readlink(f"/proc/{pid}/exe").endswith(" (deleted)")
+    except OSError:
+        return False
 
 
 def fragile_on(output_name):
@@ -82,7 +92,7 @@ def fragile_on(output_name):
     def walk(node, out):
         if node.get("type") == "output":
             out = node.get("name")
-        if out == output_name and node.get("app_id") in FRAGILE:
+        if out == output_name and node.get("app_id") in FRAGILE and outdated(node.get("pid")):
             found.add(FRAGILE[node["app_id"]])
         for child in node.get("nodes", []) + node.get("floating_nodes", []):
             walk(child, out)
