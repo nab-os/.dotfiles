@@ -1,0 +1,82 @@
+#!/usr/bin/python3 -I
+"""Volume of the app playing media (scroll on the bar's now-playing module):
+    sway-kit-media-volume up|down [STEP%]
+
+Picks the player the bar shows (playing first, ignoring the bar's ignored-players), finds its
+audio streams in PipeWire (its process and child processes: browsers play from a child), and
+changes their volume, with a short notification and a volume bar. Falls back to the player's
+own MPRIS volume when no stream belongs to it.
+"""
+import json
+import os
+import subprocess
+import sys
+
+BAR = os.path.expanduser("~/.config/waybar/sway-kit.jsonc")
+
+
+def run(*args):
+    return subprocess.run(args, capture_output=True, text=True).stdout.strip()
+
+
+def ignored():
+    try:
+        return json.load(open(BAR))["mpris"].get("ignored-players", [])
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+def player():
+    skip = ignored()
+    names = [p for p in run("playerctl", "-l").splitlines() if p and p not in skip]
+    playing = [p for p in names if run("playerctl", "-p", p, "status") == "Playing"]
+    return (playing or names or [None])[0]
+
+
+def process_tree(pid):
+    pids, todo = set(), [pid]
+    while todo:
+        p = todo.pop()
+        if p in pids:
+            continue
+        pids.add(p)
+        todo += run("pgrep", "-P", p).split()
+    return pids
+
+
+def main():
+    direction = sys.argv[1] if len(sys.argv) > 1 else "up"
+    step = (sys.argv[2] if len(sys.argv) > 2 else "5%").rstrip("%")
+    name = player()
+    if not name:
+        return
+    owner = run("busctl", "--user", "status", f"org.mpris.MediaPlayer2.{name}")
+    pid = next((l.split("=", 1)[1] for l in owner.splitlines() if l.startswith("PID=")), None)
+    pids = process_tree(pid) if pid else set()
+    try:
+        streams = json.loads(run("pactl", "-f", "json", "list", "sink-inputs") or "[]")
+    except ValueError:
+        streams = []
+    mine = [s for s in streams if s.get("properties", {}).get("application.process.id") in pids]
+    sign = "+" if direction == "up" else "-"
+    label = name.split(".")[0]
+    if mine:
+        for s in mine:
+            run("pactl", "set-sink-input-volume", str(s["index"]), f"{sign}{step}%")
+        after = json.loads(run("pactl", "-f", "json", "list", "sink-inputs") or "[]")
+        s = next((x for x in after if x["index"] == mine[0]["index"]), mine[0])
+        label = s.get("properties", {}).get("application.name") or label
+        level = int(next(iter(s["volume"].values()))["value_percent"].rstrip("%"))
+    else:                                       # no stream found: ask the player itself
+        run("playerctl", "-p", name, "volume", f"0.{int(step):02d}{sign}")
+        try:
+            level = round(float(run("playerctl", "-p", name, "volume")) * 100)
+        except ValueError:
+            return
+    run("notify-send", "-a", "Media volume", "-i", "audio-volume-high-symbolic", "-t", "1500",
+        "-h", "string:x-canonical-private-synchronous:sway-kit-media-volume",
+        "-h", f"int:value:{min(level, 100)}", f"{label}  {level}%")
+
+
+if __name__ == "__main__":
+    main()

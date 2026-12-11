@@ -303,11 +303,11 @@
         "ignored-players": [
             "JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517"
         ],
-        "tooltip-format": "{player}: {artist} \u2013 {title}\n{album}\nclick: player controls \u00b7 right-click: play/pause \u00b7 middle-click / scroll: next, previous",
+        "tooltip-format": "{player}: {artist} \u2013 {title}\n{album}\nclick: player controls \u00b7 right-click: play/pause \u00b7 middle-click: next \u00b7 scroll: this app's volume",
         "on-click": "swaync-client -t -sw",
         "on-click-right": "playerctl --ignore-player=JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517 play-pause",
         "on-click-middle": "playerctl --ignore-player=JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517 next",
-        "on-scroll-up": "playerctl --ignore-player=JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517 previous",
-        "on-scroll-down": "playerctl --ignore-player=JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517 next"
+        "on-scroll-up": "~/.local/bin/sway-kit-media-volume up",
+        "on-scroll-down": "~/.local/bin/sway-kit-media-volume down"
     }
 }
