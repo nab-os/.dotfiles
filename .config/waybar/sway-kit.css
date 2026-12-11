@@ -85,15 +85,16 @@ window#waybar.empty #window { padding: 0; }
 #privacy { padding: 0 6px 0 9px; }
 #privacy-item.audio-in { color: @red; }
 #privacy-item.screenshare { color: @peach; }
-/* Right side: two islands, the agenda and the status icons (group/status) */
+/* Right side: the status icons (group/status), the agenda's calendar icon among them */
 .modules-right { background: transparent; border: none; padding: 0; }
-#status, #custom-agenda {
+#status {
     background: alpha(@base, 0.92);
     border: 1px solid @surface0;
     border-radius: 14px;
 }
 #status { padding: 0 6px; }
-#custom-agenda { color: @mauve; padding: 0 14px; margin-right: 8px; }
+#custom-agenda { color: @subtext0; padding: 0 9px; }
+#custom-agenda.soon { color: @mauve; }   /* an event coming up */
 #custom-devices { color: @subtext0; }
 #custom-devices.low { color: @red; }
 /* claude-sudo (personal tool): the tray icon's padlock, grey off, mauve open while Claude has sudo */

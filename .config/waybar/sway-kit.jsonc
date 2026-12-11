@@ -116,7 +116,6 @@
         "clock"
     ],
     "modules-right": [
-        "custom/agenda",
         "group/status"
     ],
     "sway/workspaces": {
@@ -352,6 +351,7 @@
     },
     "custom/agenda": {
         "exec": "~/.local/bin/sway-kit-agenda status",
+        "format": "\uf073",
         "return-type": "json",
         "interval": 60,
         "signal": 9,
@@ -362,6 +362,7 @@
         "orientation": "horizontal",
         "modules": [
             "privacy",
+            "custom/agenda",
             "tray",
             "image#claude-sudo",
             "idle_inhibitor",
