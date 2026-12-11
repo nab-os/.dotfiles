@@ -2,12 +2,48 @@
 # The kit's bar, brought back whenever it stops: waybar can crash (its in-place reload,
 # SIGUSR2, segfaults with the now-playing module), and a missing bar strands the mouse.
 # To apply a config change, restart it instead of reloading: pkill -x waybar
-# One instance per session; ends with sway.
+#
+# One bar per real screen, generated at each start from ~/.config/waybar/sway-kit.jsonc into
+# $XDG_RUNTIME_DIR/sway-kit-waybar.json: its clicks focus that screen first (sway-kit-here
+# --output NAME), so menus open where you click. Plugging a screen in or out restarts the bar
+# (the iPad's virtual screens are ignored). One instance per session; ends with sway.
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/sway-kit-waybar.lock"
 flock -n 9 || exit 0
+src=$HOME/.config/waybar/sway-kit.jsonc
+gen=${XDG_RUNTIME_DIR:-/tmp}/sway-kit-waybar.json
+
+screens() { swaymsg -t get_outputs | jq -r '[.[] | select(.active and (.name | startswith("HEADLESS") | not)) | .name] | sort | join(" ")'; }
+
+generate() {
+    python3 -I - "$src" "$gen" $(screens) <<'EOF'
+import json, sys
+src, gen, names = sys.argv[1], sys.argv[2], sys.argv[3:]
+bar = json.load(open(src))
+bar.pop("output", None)
+marker = "~/.local/bin/sway-kit-here "
+bars = []
+for name in names:
+    text = json.dumps(bar).replace(json.dumps(marker)[1:-1], json.dumps(f"{marker}--output {name} ")[1:-1])
+    one = json.loads(text)
+    one["output"] = name
+    bars.append(one)
+json.dump(bars, open(gen, "w"), indent=2)
+EOF
+}
+
+# Restart the bar when the set of real screens changes
+(
+    last=$(screens)
+    swaymsg -t subscribe -m '["output"]' 2>/dev/null | while read -r _; do
+        now=$(screens)
+        [ "$now" != "$last" ] && { last=$now; pkill -x waybar; }
+    done
+) 9>&- &
+
 while pgrep -x sway >/dev/null; do
     started=$(date +%s)
-    waybar -c "$HOME/.config/waybar/sway-kit.jsonc" -s "$HOME/.config/waybar/sway-kit.css" 9>&-
+    generate
+    waybar -c "$gen" -s "$HOME/.config/waybar/sway-kit.css" 9>&-
     # crashing right at start (broken config): don't spin
     [ $(( $(date +%s) - started )) -lt 5 ] && sleep 5
 done
