@@ -4,7 +4,13 @@
 # (focus_follows_mouse no). sway-kit-waybar gives each screen its own bar whose clicks pass
 # --output NAME (waybar sets no screen name for click commands).
 #   sway-kit-here [--output NAME] COMMAND...
+# The iPad's screen (HEADLESS-n) is not focused (the seat guard keeps your seat off it): the
+# kit's panels read SWAY_KIT_OUTPUT and open there anyway; other menus open on your screen.
 out=${WAYBAR_OUTPUT_NAME:-}
 if [ "${1:-}" = --output ]; then out=$2; shift 2; fi
-[ -n "$out" ] && swaymsg -q "focus output $out"
+export SWAY_KIT_OUTPUT=$out
+case $out in
+    ""|HEADLESS-*) ;;
+    *) swaymsg -q "focus output $out" ;;
+esac
 exec sh -c "$*"

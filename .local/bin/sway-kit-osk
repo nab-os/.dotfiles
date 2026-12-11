@@ -40,6 +40,8 @@ case ${1:-status} in
         rm -rf "$dir" ;;
     status)
         out=${WAYBAR_OUTPUT_NAME:-$(focused)}
+        # not on the iPad's screen: it can only open where your seat's focus is (iPadOS has its own)
+        case $out in HEADLESS-*) echo '{"text": ""}'; exit 0 ;; esac
         if alive "$out" && [ -e "$dir/$out.shown" ]; then
             printf '{"text": "\\uf25a", "class": "on", "tooltip": "On-screen keyboard on this screen: shown\\nclick: hide"}\n'
         else

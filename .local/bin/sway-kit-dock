@@ -339,7 +339,7 @@ class Owner:
         threading.Thread(target=self.listen, daemon=True).start()
 
     def sync_monitors(self):
-        """One dock per screen, none on the iPad's virtual screen (HEADLESS-*)."""
+        """One dock per screen, the iPad's virtual screen (HEADLESS-*) included."""
         names = {(o["rect"]["x"], o["rect"]["y"]): o["name"]
                  for o in (sway_json("-t", "get_outputs") or []) if o.get("active")}
         display = Gdk.Display.get_default()
@@ -347,8 +347,7 @@ class Owner:
         for i in range(display.get_n_monitors()):
             monitor = display.get_monitor(i)
             g = monitor.get_geometry()
-            if not names.get((g.x, g.y), "").startswith("HEADLESS"):
-                wanted.append((monitor, names.get((g.x, g.y), "")))
+            wanted.append((monitor, names.get((g.x, g.y), "")))
         for monitor in list(self.docks):
             if monitor not in [m for m, _ in wanted]:
                 self.docks.pop(monitor).destroy()

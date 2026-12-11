@@ -272,8 +272,11 @@ class Panel(Gtk.Window):
 
 def focused_monitor():
     out = subprocess.run(["swaymsg", "-r", "-t", "get_outputs"], capture_output=True, text=True).stdout
+    wanted = os.environ.get("SWAY_KIT_OUTPUT")    # the bar's screen (the iPad's is never focused)
     try:
-        focused = next((o for o in json.loads(out) if o.get("focused")), None)
+        outs = json.loads(out)
+        focused = next((o for o in outs if wanted and o.get("name") == wanted), None) \
+            or next((o for o in outs if o.get("focused")), None)
     except ValueError:
         focused = None
     display = Gdk.Display.get_default()
