@@ -109,15 +109,11 @@
     "margin-right": 10,
     "spacing": 0,
     "modules-left": [
-        "sway/workspaces",
-        "sway/mode",
-        "sway/scratchpad",
-        "sway/window",
-        "custom/close"
+        "group/windows",
+        "mpris"
     ],
     "modules-center": [
-        "clock",
-        "mpris"
+        "clock"
     ],
     "modules-right": [
         "tray",
@@ -309,5 +305,15 @@
         "on-click-middle": "playerctl --ignore-player=JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517 next",
         "on-scroll-up": "~/.local/bin/sway-kit-media-volume up",
         "on-scroll-down": "~/.local/bin/sway-kit-media-volume down"
+    },
+    "group/windows": {
+        "orientation": "horizontal",
+        "modules": [
+            "sway/workspaces",
+            "sway/mode",
+            "sway/scratchpad",
+            "sway/window",
+            "custom/close"
+        ]
     }
 }
