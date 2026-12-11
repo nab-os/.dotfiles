@@ -1,0 +1,347 @@
+#!/usr/bin/python3 -I
+"""Media panel (click the now-playing island in the bar):  sway-kit-media
+
+Like GNOME's media controls: cover, title, artist and album; a progress bar you can drag to
+seek; previous / play-pause / next. Several players: buttons at the top pick one (the one
+playing comes first). Click the cover to show the player's window. Follows the players live
+(MPRIS over D-Bus). Ignores playerctld (a proxy of the others), players with nothing loaded,
+and the bar's ignored-players (~/.config/waybar/sway-kit.jsonc).
+"""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+
+sys.path.insert(0, os.path.expanduser("~/.local/share/sway-kit/lib"))
+from sway_kit_panel import GLib, Gtk, Panel, label, run  # noqa: E402
+
+import gi  # noqa: E402
+
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf, Gio  # noqa: E402
+
+BAR = os.path.expanduser("~/.config/waybar/sway-kit.jsonc")
+ART_CACHE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "sway-kit-media")
+PREFIX = "org.mpris.MediaPlayer2."
+ART = 96
+BUS = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+
+CSS = b"""
+.panel .track { font-weight: bold; font-size: 15px; }
+.panel .artist { color: #bac2de; }
+.panel .time { color: #7f849c; font-size: 11px; }
+.panel button.big { padding: 8px; border-radius: 99px; }
+.panel button.play { background: #cba6f7; color: #1e1e2e; padding: 10px; border-radius: 99px; }
+.panel button.play:hover { background: #b4befe; }
+.panel .cover { border-radius: 12px; background: #313244; }
+.panel button.pill.accent { background: alpha(#cba6f7, 0.28); }
+"""
+
+
+def ignored():
+    try:
+        return set(json.load(open(BAR))["mpris"].get("ignored-players", []))
+    except (OSError, ValueError, KeyError):
+        return set()
+
+
+def dbus(name, iface, method, args=None):
+    try:
+        return BUS.call_sync(name, "/org/mpris/MediaPlayer2", iface, method, args, None,
+                             Gio.DBusCallFlags.NONE, 2000, None).unpack()
+    except GLib.Error:
+        return None
+
+
+def prop(name, iface, key):
+    out = dbus(name, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", (iface, key)))
+    return out[0] if out else None
+
+
+def recency():
+    """Players by last use, most recent first (kept by playerctld)."""
+    try:
+        return BUS.call_sync(PREFIX + "playerctld", "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties",
+                             "Get", GLib.Variant("(ss)", ("com.github.altdesktop.playerctld", "PlayerNames")),
+                             None, Gio.DBusCallFlags.NONE, 1000, None).unpack()[0]
+    except GLib.Error:
+        return []
+
+
+class Player:
+    def __init__(self, name, on_change):
+        self.name = name
+        self.player = Gio.DBusProxy.new_sync(BUS, Gio.DBusProxyFlags.NONE, None, name,
+                                             "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", None)
+        self.root = Gio.DBusProxy.new_sync(BUS, Gio.DBusProxyFlags.NONE, None, name,
+                                           "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2", None)
+        self.player.connect("g-properties-changed", lambda *_: on_change(self))
+        self.player.connect("g-signal", lambda _p, _s, sig, *_: on_change(self) if sig == "Seeked" else None)
+
+    def get(self, key, default=None):
+        v = self.player.get_cached_property(key)
+        return v.unpack() if v is not None else default
+
+    @property
+    def identity(self):
+        v = self.root.get_cached_property("Identity")
+        return v.unpack() if v is not None else self.name[len(PREFIX):].split(".")[0]
+
+    @property
+    def meta(self):
+        return self.get("Metadata", {}) or {}
+
+    @property
+    def title(self):
+        return self.meta.get("xesam:title") or ""
+
+    @property
+    def playing(self):
+        return self.get("PlaybackStatus") == "Playing"
+
+    def position(self):
+        """Fresh position in µs (players don't announce it as it advances)."""
+        return prop(self.name, "org.mpris.MediaPlayer2.Player", "Position") or 0
+
+    def call(self, method, *args):
+        sig = {"SetPosition": "(ox)"}.get(method)
+        dbus(self.name, "org.mpris.MediaPlayer2.Player", method, GLib.Variant(sig, args) if sig else None)
+
+    def raise_window(self):
+        if self.root.get_cached_property("CanRaise") and self.root.get_cached_property("CanRaise").unpack():
+            dbus(self.name, "org.mpris.MediaPlayer2", "Raise")
+            return
+        try:                                       # else the window of its process (or a parent)
+            pid = BUS.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                "GetConnectionUnixProcessID", GLib.Variant("(s)", (self.name,)), None,
+                                Gio.DBusCallFlags.NONE, 1000, None).unpack()[0]
+        except GLib.Error:
+            return
+        for _ in range(6):
+            if subprocess.run(["swaymsg", f"[pid={pid}] focus"], capture_output=True).returncode == 0:
+                return
+            try:
+                pid = int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[1])
+            except (OSError, ValueError, IndexError):
+                return
+
+
+def art_path(url, done):
+    """Local file for a cover URL (file:// as is, http(s) downloaded once)."""
+    if not url:
+        return done(None)
+    if url.startswith("file://"):
+        return done(urllib.parse.unquote(url[7:]))
+    if not url.startswith(("http://", "https://")):
+        return done(None)
+    os.makedirs(ART_CACHE, exist_ok=True)
+    path = os.path.join(ART_CACHE, hashlib.sha1(url.encode()).hexdigest())
+    if os.path.exists(path):
+        return done(path)
+
+    def fetch():
+        try:
+            with urllib.request.urlopen(url, timeout=5) as r, open(path + ".tmp", "wb") as f:
+                f.write(r.read())
+            os.replace(path + ".tmp", path)
+            return path
+        except (OSError, ValueError):
+            return None
+    Panel.later(fetch, done)
+
+
+def fmt(us):
+    s = max(0, int(us // 1_000_000))
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+class Media(Panel):
+    def __init__(self):
+        super().__init__(width=400, left_of_centre=True)   # under the island
+        css = Gtk.CssProvider()
+        css.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        self.header("Media")
+        self.tabs = Gtk.Box(spacing=6)
+        self.box.pack_start(self.tabs, False, False, 0)
+
+        card = Gtk.Box(spacing=14)
+        self.cover_button = Gtk.Button()
+        self.cover_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.cover_button.set_tooltip_text("Show the player")
+        self.cover = Gtk.Image()
+        self.cover.set_size_request(ART, ART)
+        self.cover.get_style_context().add_class("cover")
+        self.cover_button.add(self.cover)
+        self.cover_button.connect("clicked", lambda *_: self.current and (self.current.raise_window(), self.quit()))
+        card.pack_start(self.cover_button, False, False, 0)
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
+        self.track = label("", "track")
+        self.track.set_line_wrap(True)
+        self.track.set_lines(2)
+        self.track.set_max_width_chars(24)
+        self.artist = label("", "artist")
+        self.album = label("", "sub")
+        self.app = label("", "sub")
+        for w in (self.track, self.artist, self.album, self.app):
+            texts.pack_start(w, False, False, 0)
+        card.pack_start(texts, True, True, 0)
+        self.box.pack_start(card, False, False, 4)
+
+        self.scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 1)
+        self.scale.set_draw_value(False)
+        self.scale.connect("change-value", self.seek)
+        self.box.pack_start(self.scale, False, False, 0)
+        times = Gtk.Box()
+        self.elapsed = label("0:00", "time", ellipsize=False)
+        self.total = label("", "time", xalign=1, ellipsize=False)
+        times.pack_start(self.elapsed, False, False, 0)
+        times.pack_end(self.total, False, False, 0)
+        self.box.pack_start(times, False, False, 0)
+
+        controls = Gtk.Box(spacing=18, halign=Gtk.Align.CENTER)
+        self.prev = self.control("media-skip-backward-symbolic", "Previous", lambda: self.current.call("Previous"))
+        self.play = self.control("media-playback-start-symbolic", "Play / pause", lambda: self.current.call("PlayPause"), "play")
+        self.next = self.control("media-skip-forward-symbolic", "Next", lambda: self.current.call("Next"))
+        for b in (self.prev, self.play, self.next):
+            controls.pack_start(b, False, False, 0)
+        self.box.pack_start(controls, False, False, 4)
+        self.empty = label("Nothing is playing", "empty")
+        self.empty.set_no_show_all(True)
+        self.box.pack_start(self.empty, False, False, 6)
+
+        self.players = {}
+        self.current = None
+        self.chosen = None                 # picked by hand with the buttons
+        self.art_url = None
+        self.length = 0
+        self.dragging = 0
+        BUS.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",
+                             "/org/freedesktop/DBus", None, Gio.DBusSignalFlags.NONE,
+                             lambda *a: a[5][0].startswith(PREFIX) and GLib.timeout_add(300, self.scan))
+        self.scan()
+        GLib.timeout_add(1000, self.tick)
+
+    def control(self, icon, tip, fn, extra="big"):
+        b = Gtk.Button()
+        b.set_relief(Gtk.ReliefStyle.NONE)
+        b.get_style_context().add_class(extra)
+        img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR)
+        img.set_pixel_size(28 if extra == "play" else 22)
+        b.set_image(img)
+        b.set_tooltip_text(tip)
+        b.connect("clicked", lambda *_: self.current and fn())
+        return b
+
+    # --- players ---
+    def scan(self):
+        names = BUS.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                              "ListNames", None, None, Gio.DBusCallFlags.NONE, 1000, None).unpack()[0]
+        skip = ignored()
+        wanted = [n for n in names if n.startswith(PREFIX) and n != PREFIX + "playerctld"
+                  and n[len(PREFIX):] not in skip]
+        for n in list(self.players):
+            if n not in wanted:
+                del self.players[n]
+        for n in wanted:
+            if n not in self.players:
+                try:
+                    self.players[n] = Player(n, self.changed)
+                except GLib.Error:
+                    pass
+        self.update()
+        return False
+
+    def changed(self, player):
+        GLib.idle_add(lambda: (self.update(), False)[1])
+
+    def pick(self):
+        live = [p for p in self.players.values() if p.title]
+        if self.chosen in live:
+            return self.chosen, live
+        recent = recency()                  # playing first, then the most recently used
+        live.sort(key=lambda p: (not p.playing, recent.index(p.name) if p.name in recent else 99))
+        return (live[0] if live else None), live
+
+    def update(self):
+        self.current, live = self.pick()
+        self.clear(self.tabs)
+        if len(live) > 1:
+            for p in live:
+                b = Gtk.Button(label=p.identity)
+                b.get_style_context().add_class("pill")
+                if p is self.current:
+                    b.get_style_context().add_class("accent")
+                    b.get_child().set_markup(f"<b>{GLib.markup_escape_text(p.identity)}</b>")
+                b.connect("clicked", lambda _b, p=p: (setattr(self, "chosen", p), self.update()))
+                self.tabs.pack_start(b, False, False, 0)
+            self.tabs.show_all()
+        p = self.current
+        widgets = (self.cover_button, self.track, self.artist, self.album, self.app, self.scale,
+                   self.elapsed, self.total, self.prev, self.play, self.next)
+        for w in widgets:
+            w.set_visible(p is not None)
+        self.empty.set_visible(p is None)
+        if p is None:
+            return
+        meta = p.meta
+        artist = meta.get("xesam:artist") or []
+        self.track.set_text(p.title)
+        self.artist.set_text(", ".join(artist) if isinstance(artist, list) else str(artist))
+        self.album.set_text(meta.get("xesam:album") or "")
+        self.album.set_visible(bool(self.album.get_text()))
+        self.app.set_text(p.identity)
+        self.play.get_image().set_from_icon_name(
+            "media-playback-pause-symbolic" if p.playing else "media-playback-start-symbolic", Gtk.IconSize.LARGE_TOOLBAR)
+        self.prev.set_sensitive(bool(p.get("CanGoPrevious", True)))
+        self.next.set_sensitive(bool(p.get("CanGoNext", True)))
+        self.length = int(meta.get("mpris:length") or 0)
+        self.scale.set_visible(self.length > 0)
+        self.total.set_text(fmt(self.length) if self.length else "")
+        if self.length:
+            self.scale.set_range(0, self.length)
+        url = meta.get("mpris:artUrl") or ""
+        if url != self.art_url:
+            self.art_url = url
+            self.set_cover(None)
+            art_path(url, lambda path, u=url: u == self.art_url and self.set_cover(path))
+        self.tick(update_only=True)
+
+    def set_cover(self, path):
+        if path:
+            try:
+                pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, ART, ART, True)
+                self.cover.set_from_pixbuf(pix)
+                return
+            except GLib.Error:
+                pass
+        self.cover.set_from_icon_name("audio-x-generic-symbolic", Gtk.IconSize.DIALOG)
+        self.cover.set_pixel_size(48)
+
+    # --- progress ---
+    def tick(self, update_only=False):
+        p = self.current
+        if p and self.length and GLib.get_monotonic_time() - self.dragging > 1_500_000:
+            pos = p.position()
+            self.scale.set_value(min(pos, self.length))
+            self.elapsed.set_text(fmt(pos))
+        return None if update_only else True
+
+    def seek(self, _scale, _scroll, value):
+        p = self.current
+        if not p or not p.get("CanSeek", False):
+            return True
+        self.dragging = GLib.get_monotonic_time()
+        track = p.meta.get("mpris:trackid")
+        value = int(max(0, min(value, self.length)))
+        self.elapsed.set_text(fmt(value))
+        if track:
+            p.call("SetPosition", track, value)
+        return False
+
+
+if __name__ == "__main__":
+    run("media", Media)

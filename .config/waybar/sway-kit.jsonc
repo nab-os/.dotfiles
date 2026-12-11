@@ -134,6 +134,7 @@
     },
     "clock": {
         "format": "{:%a %d %b   %H:%M}",
+        "locale": "en_GB.UTF-8",
         "tooltip-format": "<tt>{calendar}</tt>",
         "calendar": {
             "mode": "month",
@@ -292,7 +293,7 @@
             "JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517"
         ],
         "tooltip-format": "{player}: {artist} \u2013 {title}\n{album}\nclick: player controls \u00b7 right-click: play/pause \u00b7 middle-click: next \u00b7 scroll: this app's volume",
-        "on-click": "~/.local/bin/sway-kit-here swaync-client -t -sw",
+        "on-click": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-media",
         "on-click-right": "~/.local/bin/sway-kit-here playerctl --ignore-player=JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517 play-pause",
         "on-click-middle": "~/.local/bin/sway-kit-here playerctl --ignore-player=JellyfinDesktop.profile_5a0065cad736442c98e920a4371e7517 next",
         "on-scroll-up": "~/.local/bin/sway-kit-media-volume up",

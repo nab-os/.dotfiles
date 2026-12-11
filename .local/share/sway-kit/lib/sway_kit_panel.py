@@ -145,7 +145,7 @@ class Row(Gtk.Button):
 
 
 class Panel(Gtk.Window):
-    def __init__(self, width=400):
+    def __init__(self, width=400, left_of_centre=False):
         super().__init__()
         self.get_style_context().add_class("sway-kit-panel")
         GtkLayerShell.init_for_window(self)
@@ -172,6 +172,11 @@ class Panel(Gtk.Window):
         self.box.set_margin_top(6)
         self.box.set_margin_end(10)
         self.add(self.box)
+        if left_of_centre:
+            # bar items left of the centred clock (the media island): the panel's right edge
+            # just left of the screen centre, under them
+            self.box.set_halign(Gtk.Align.END)
+            self.connect("size-allocate", self._centre_left)
         self.connect("button-press-event", self._outside)
         self.connect("key-press-event", self._key)
 
@@ -242,6 +247,11 @@ class Panel(Gtk.Window):
     @staticmethod
     def note(title, text, icon="dialog-information-symbolic"):
         subprocess.Popen(["notify-send", "-a", title, "-i", icon, "-t", "3000", title, text])
+
+    def _centre_left(self, _w, alloc):
+        margin = max(10, alloc.width // 2 + 90)
+        if self.box.get_margin_end() != margin:
+            self.box.set_margin_end(margin)
 
     def _outside(self, _w, event):
         a = self.box.get_allocation()

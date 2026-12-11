@@ -27,7 +27,6 @@
         "buttons-grid",
         "volume",
         "backlight",
-        "mpris",
         "notifications"
     ],
     "widget-config": {
@@ -40,64 +39,32 @@
             "text": "Do not disturb"
         },
         "volume": {
-            "label": "\uf028",
+            "label": "",
             "show-per-app": true,
             "show-per-app-icon": true
         },
         "backlight": {
-            "label": "\uf185",
+            "label": "",
             "device": "intel_backlight"
         },
-        "mpris": {
-            "show-album-art": "when-available",
-            "autohide": true
-        },
         "buttons-grid": {
-            "buttons-per-row": 4,
+            "buttons-per-row": 3,
             "actions": [
                 {
-                    "label": "\uf1eb  Wi-Fi",
-                    "type": "toggle",
-                    "command": "~/.local/bin/sway-kit-toggle wifi",
-                    "update-command": "~/.local/bin/sway-kit-toggle wifi status"
-                },
-                {
-                    "label": "\uf293  Bluetooth",
-                    "type": "toggle",
-                    "command": "~/.local/bin/sway-kit-toggle bluetooth",
-                    "update-command": "~/.local/bin/sway-kit-toggle bluetooth status"
-                },
-                {
-                    "label": "\uf186  Night light",
+                    "label": "  Night light",
                     "type": "toggle",
                     "command": "~/.local/bin/sway-kit-toggle nightlight",
                     "update-command": "~/.local/bin/sway-kit-toggle nightlight status"
                 },
                 {
-                    "label": "\uf10a  iPad",
+                    "label": "  iPad",
                     "type": "toggle",
                     "command": "~/.local/bin/sway-kit-toggle ipad",
                     "update-command": "~/.local/bin/sway-kit-toggle ipad status"
                 },
                 {
-                    "label": "\uf030  Screenshot",
+                    "label": "  Screenshot",
                     "command": "swaync-client -cp; sleep 0.3; ~/.local/bin/sway-screenshot edit"
-                },
-                {
-                    "label": "\uf108  Screens",
-                    "command": "swaync-client -cp; nwg-displays"
-                },
-                {
-                    "label": "\uf028  Sound",
-                    "command": "swaync-client -cp; pavucontrol"
-                },
-                {
-                    "label": "\uf0e8  Network",
-                    "command": "swaync-client -cp; nm-connection-editor"
-                },
-                {
-                    "label": "\uf1fc  Look",
-                    "command": "swaync-client -cp; nwg-look"
                 }
             ]
         }
