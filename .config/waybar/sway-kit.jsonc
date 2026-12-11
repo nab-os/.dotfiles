@@ -180,7 +180,8 @@
                 "\uf028"
             ]
         },
-        "on-click": "~/.local/bin/sway-kit-here pavucontrol",
+        "on-click": "~/.local/bin/sway-kit-here ~/.local/bin/sway-kit-mixer",
+        "on-click-middle": "~/.local/bin/sway-kit-here pavucontrol",
         "on-click-right": "~/.local/bin/sway-kit-here swayosd-client --output-volume mute-toggle",
         "on-scroll-up": "swayosd-client --output-volume raise",
         "on-scroll-down": "swayosd-client --output-volume lower"
