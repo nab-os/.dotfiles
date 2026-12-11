@@ -1,0 +1,39 @@
+#!/bin/sh
+# What WezTerm did inside one window, done with sway for Alacritty (bound in alacritty.toml,
+# same Alt keys as the old WezTerm config). Alacritty runs these in the folder of the shell
+# you are in, so new terminals open there.
+#   sway-kit-term split v|h      new terminal below / to the right of this one
+#   sway-kit-term tab            new terminal as a tab (a sway tabbed group, made on first use)
+#   sway-kit-term tab-prev|tab-next|tab-go N     switch tabs
+#   sway-kit-term tab-name       name this tab (title)
+#   sway-kit-term opacity +0.05|-0.05|reset      background opacity, live (this Alacritty's windows)
+new() { alacritty --working-directory "$PWD" >/dev/null 2>&1 & }
+tree() { swaymsg -t get_tree; }
+# the tabbed group around the focused window: its id and its children's ids
+tabs() { tree | jq -r '[.. | objects | select(.layout? == "tabbed" and ([.. | objects | select(.focused? == true)] | length > 0))] | last | .nodes[]?.id'; }
+in_tabs() { [ -n "$(tabs)" ]; }
+
+case ${1:-} in
+    split)
+        case ${2:-v} in h) swaymsg -q "split horizontal" ;; *) swaymsg -q "split vertical" ;; esac
+        new ;;
+    tab)
+        in_tabs || swaymsg -q "split vertical, layout tabbed"
+        new ;;
+    tab-next) in_tabs && swaymsg -q "focus next sibling" ;;
+    tab-prev) in_tabs && swaymsg -q "focus prev sibling" ;;
+    tab-go)
+        id=$(tabs | sed -n "${2:-1}p"); [ -n "$id" ] && swaymsg -q "[con_id=$id] focus" ;;
+    tab-name)
+        name=$(printf '' | "$HOME/.local/bin/sway-kit-dmenu" "Tab name" -l 0 2>/dev/null) || exit 0
+        [ -n "$name" ] && swaymsg -q "title_format \"$(printf '%s' "$name" | sed 's/["\\]//g')\"" ;;
+    opacity)
+        f=${XDG_RUNTIME_DIR:-/tmp}/sway-kit-term.opacity
+        case ${2:-reset} in
+            reset) rm -f "$f"; alacritty msg config -w -1 --reset >/dev/null 2>&1 ;;
+            *)  cur=$(cat "$f" 2>/dev/null || echo 0.9)
+                val=$(awk -v c="$cur" -v d="$2" 'BEGIN { v = c + d; if (v < 0) v = 0; if (v > 1) v = 1; printf "%.2f", v }')
+                echo "$val" > "$f"; alacritty msg config -w -1 "window.opacity=$val" >/dev/null 2>&1 ;;
+        esac ;;
+    *) sed -n '2,10p' "$0" ;;
+esac

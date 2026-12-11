@@ -1,37 +1,57 @@
-[colors.bright]
-black = "#000000"
-blue = "#1273a0"
-cyan = "#14a2b8"
-# gray = "#9595b1"
-green = "#019e77"
-magenta = "#e22386"
-red = "#bd092a"
-white = "#d5ddf1"
-yellow = "#e39f0d"
-
-[colors.cursor]
-cursor = "#e6eaf5"
-text = "#e6eaf5"
-
-[colors.normal]
-black = "#000000"
-blue = "#125f82"
-cyan = "#0f8ca0"
-# gray = "#8989a7"
-green = "#0a8667"
-magenta = "#bf1e81"
-red = "#ad1133"
-white = "#bac7d7"
-yellow = "#c1730e"
-
-[colors.primary]
-background = "#002B36"
-
-[cursor.style]
-blinking = "On"
-
-[font]
-size = 15
+# Alacritty, set up like the old WezTerm config (which could not cope with a second seat: the
+# iPad's). Panes, tabs and workspaces are sway's; the Alt keys below drive them through
+# ~/.local/bin/sway-kit-term. No copy mode (unused). Font: what WezTerm really showed.
+[general]
+import = ["~/.config/alacritty/sway-kit-mocha.toml"]
+live_config_reload = true
+ipc_socket = true
 
 [window]
 opacity = 0.9
+decorations = "None"
+padding = { x = 8, y = 6 }
+dynamic_padding = true
+
+[font]
+normal = { family = "DejaVu Sans Mono" }
+size = 12
+
+[scrolling]
+history = 40000
+
+[cursor]
+style = { shape = "Block", blinking = "Off" }
+
+[keyboard]
+bindings = [
+  # Panes: sway windows (same keys as the old WezTerm config; bépo c/t/s/r = left/down/up/right)
+  { key = "-", mods = "Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term split v"] } },
+  { key = "/", mods = "Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term split h"] } },
+  { key = "c", mods = "Alt", command = { program = "swaymsg", args = ["-q", "focus left"] } },
+  { key = "t", mods = "Alt", command = { program = "swaymsg", args = ["-q", "focus down"] } },
+  { key = "s", mods = "Alt", command = { program = "swaymsg", args = ["-q", "focus up"] } },
+  { key = "r", mods = "Alt", command = { program = "swaymsg", args = ["-q", "focus right"] } },
+  { key = "d", mods = "Alt", command = { program = "swaymsg", args = ["-q", "kill"] } },
+  { key = "f", mods = "Alt", command = { program = "swaymsg", args = ["-q", "fullscreen toggle"] } },
+  { key = "l", mods = "Alt", command = { program = "swaymsg", args = ["-q", "mode resize"] } },
+  # Tabs: a sway tabbed group
+  { key = "n", mods = "Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term tab"] } },
+  { key = "c", mods = "Alt|Shift", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term tab-prev"] } },
+  { key = "r", mods = "Alt|Shift", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term tab-next"] } },
+  { key = "c", mods = "Control|Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term tab-prev"] } },
+  { key = "r", mods = "Control|Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term tab-next"] } },
+  { key = "'", mods = "Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term tab-name"] } },
+  { key = "1", mods = "Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term tab-go 1"] } },
+  { key = "2", mods = "Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term tab-go 2"] } },
+  { key = "3", mods = "Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term tab-go 3"] } },
+  { key = "4", mods = "Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term tab-go 4"] } },
+  { key = "5", mods = "Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term tab-go 5"] } },
+  { key = "6", mods = "Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term tab-go 6"] } },
+  { key = "7", mods = "Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term tab-go 7"] } },
+  { key = "8", mods = "Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term tab-go 8"] } },
+  { key = "9", mods = "Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term tab-go 9"] } },
+  # Background opacity, live: Super+Alt+s more opaque, t more transparent, Backspace reset
+  { key = "s", mods = "Super|Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term opacity +0.05"] } },
+  { key = "t", mods = "Super|Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term opacity -0.05"] } },
+  { key = "Back", mods = "Super|Alt", command = { program = "sh", args = ["-c", "~/.local/bin/sway-kit-term opacity reset"] } },
+]

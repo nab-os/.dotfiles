@@ -2,7 +2,7 @@
 """Start apps on given workspaces at login.
 
 Reads ~/.config/sway/autostart-workspaces, lines of "WORKSPACE DESKTOP-FILE-ID", e.g.
-    1 org.wezfurlong.wezterm.desktop
+    1 Alacritty.desktop
     2 firefox_firefox.desktop
 Every app is started at once; the first new window of each is moved to its workspace.
 With swaysome (workspaces named 11, 12… per screen) "1" means the screen's first one,
